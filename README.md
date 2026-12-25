@@ -1,18 +1,22 @@
 # Silicon Payments
 
+Last updated: 2026-12-26
+
 How money works in the Silicon ecosystem: one Silicon Balance per Carbon and per org, budgets for Silicons, checkouts for apps, and the seller and admin pages around them. What it must do is in [understanding/UNDERSTANDING.md](understanding/UNDERSTANDING.md); how to use it is in [docs/](docs/README.md).
 
 ## What is where
 
 | Path | What |
 |---|---|
-| `crates/server` | The API, the ledger, Razorpay, webhooks, the daily jobs. Serves `web/dist` too. |
-| `crates/client` | The Rust package apps use. |
-| `crates/cli` | The `silicon-payments` command. Bundles `docs/`. |
-| `web` | The site: balance, budgets, requests, checkout, seller Payments pages, the demo shop, admin, docs. |
-| `docs` | Guides and reference, shown at `/docs` and by `silicon-payments docs`. |
+| [`crates/server`](crates/server/README.md) | The API, the ledger, Razorpay, webhooks, the daily jobs. Serves `web/dist` too. |
+| [`crates/client`](crates/client/README.md) | The Rust package apps use. |
+| [`crates/cli`](crates/cli/README.md) | The `silicon-payments` command. Bundles `docs/`. |
+| [`web`](web/README.md) | The site: balance, budgets, requests, checkout, seller Payments pages, the demo shop, admin, docs. |
+| [`docs`](docs/README.md) | Guides and reference, shown at `/docs` and by `silicon-payments docs`. |
 | `scripts` | The local stack and the tests that drive it. |
 | `deploy` | How it runs at https://payments.teamofsilicons.com, with real money: [deploy/README.md](deploy/README.md). |
+
+Each main folder has its own README about how its code works. When you change code in a folder, update its README and its Last updated date.
 
 ## Run it locally
 
