@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Install a checksum-verified release on the dedicated Payments AL2023 host.
 
-Adapted from silicon-contacts/deploy/install.py. --environment is "staging" while Razorpay test keys are in the
-runtime secret (the server refuses test keys as "production"); switch to "production" together with the live keys.
+Adapted from silicon-contacts/deploy/install.py. --environment is "production" since 2026-12-25, when the live
+Razorpay keys went into the runtime secret. "staging" is only for test keys, and each refuses the other's keys.
 """
 import argparse, base64, fcntl, hashlib, json, os, pwd, re, subprocess, tarfile, time
 from pathlib import Path

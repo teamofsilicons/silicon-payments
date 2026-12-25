@@ -11,4 +11,4 @@ Tell us your account id, such as `c:asha`. If it is about a payment, add the rec
 
 ## Complaints
 
-Our grievance officer is **[NAME NEEDED]**. Use the same email address or phone number, with "Complaint" in the subject of an email. Within 48 hours we confirm that we have it, and send you a complaint number and a copy of what we recorded. We settle it within one month.
+Our grievance officer is **Shubham Gupta**, [shubham@teamofsilicons.com](mailto:shubham@teamofsilicons.com). Put "Complaint" in the subject of the email, or call the phone number above. Within 48 hours we confirm that we have it, and send you a complaint number and a copy of what we recorded. We settle it within one month.
