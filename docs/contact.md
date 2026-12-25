@@ -5,7 +5,7 @@ Registered office: No 48, Tusker Workspace, Church Street, Shanthala Nagar, Beng
 Company number (CIN): **[CIN NEEDED]**
 
 Email: [payments@teamofsilicons.com](mailto:payments@teamofsilicons.com)<br>
-Phone: **[PHONE NEEDED]**
+Phone: [+91 89059 33873](tel:+918905933873)
 
 Tell us your account id, such as `c:asha`. If it is about a payment, add the receipt or invoice number, or the reference your bank or UPI app shows. Never send a card number, a password or a one-time code. We never ask for them.
 
