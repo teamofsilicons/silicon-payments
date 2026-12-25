@@ -68,7 +68,7 @@ curl -X POST https://payments.teamofsilicons.com/v1/apps/my-app/checkouts \
   }'
 ```
 
-The same with the Rust package (`silicon-payments-client`):
+The same with the Rust package (`silicon-payments-client`, in `crates/client` of the Silicon Payments repo; not published yet):
 
 ```rust
 use serde_json::json;

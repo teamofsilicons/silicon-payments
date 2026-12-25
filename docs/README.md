@@ -38,6 +38,6 @@ Read these when you have to make a judgement and want the reasons.
 - Every change needs an `Idempotency-Key` header, so a retry never does the change twice. The CLI and the Rust package send one for you.
 - Errors are exact. Each has a stable `code`, a `message` that says what happened and why, and often a `hint` that says what to do. See [errors](errors.md).
 
-The same pages are bundled in the CLI: run `silicon-payments docs` to list them. They are also on the website at `/docs`.
+The same pages, except the policies, are bundled in the CLI: run `silicon-payments docs` to list them. They are also on the website at `/docs`.
 
 The website has a page for each part: `/checkout/chk_...` to pay a checkout, `/add-money` to add money, `/sell/my-app` for an app's Payments pages, `/demo` to buy from your demo shop, `/sell/demo` for its Payments pages, and the balance, budgets, requests and history of whoever is signed in.

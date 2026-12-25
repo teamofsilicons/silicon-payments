@@ -12,11 +12,13 @@ Three things it never does:
 
 ## Install
 
+The CLI is not published yet. From a checkout of the Silicon Payments repo:
+
 ```sh
-cargo install silicon-payments-cli
+cargo install --path crates/cli
 ```
 
-This installs the binary `silicon-payments`. To update, run the same command again.
+This installs the binary `silicon-payments`. To update, pull the repo and run the same command again.
 
 ## Sign in
 

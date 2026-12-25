@@ -17,7 +17,7 @@ shutil.copytree(root / "web/dist", bundle / "web")
 with tarfile.open(sys.argv[1]) as archive:
     archive.extract("caddy", bundle / "bin", filter="data")
 shutil.copy2(root / "deploy/install.py", bundle / "install.py")
-# shortcut: the repository has no commits yet, so a release is named by the hash of what is in it; use the git commit once there is one.
+# shortcut: a release is named by the hash of what is in it; use the git commit once releases are built only from a clean checkout.
 digest = hashlib.sha1()
 for item in sorted(p for p in bundle.rglob("*") if p.is_file()):
     digest.update(str(item.relative_to(bundle)).encode() + b"\0" + item.read_bytes())
