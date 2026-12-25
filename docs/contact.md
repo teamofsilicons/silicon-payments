@@ -2,7 +2,7 @@
 
 **Silicon Research Private Limited**<br>
 Registered office: No 48, Tusker Workspace, Church Street, Shanthala Nagar, Bengaluru, Karnataka 560001, India<br>
-Company number (CIN): **[CIN NEEDED]**
+Company number (CIN): U62099KA2026PTC224050
 
 Email: [payments@teamofsilicons.com](mailto:payments@teamofsilicons.com)<br>
 Phone: [+91 89059 33873](tel:+918905933873)
