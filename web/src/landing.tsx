@@ -120,7 +120,7 @@ export function Landing() {
         <Brand />
         <nav aria-label="More"><a href="/docs">Docs</a><a href="https://developers.teamofsilicons.com">Developers</a><a href="https://accounts.teamofsilicons.com">Silicon Accounts</a></nav>
         <nav aria-label="Policies"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refunds">Refunds</a><a href="/shipping">Shipping</a><a href="/contact">Contact</a></nav>
-        <p>Silicon Research Private Limited, No 48, Tusker Workspace, Church Street, Shanthala Nagar, Bengaluru, Karnataka 560001, India</p>
+        <p>Silicon Research Private Limited, CIN U62099KA2026PTC224050. Registered office: BHIVE Platinum, 48 Church Street, Haridevpura, Mahatma Gandhi Road, Bangalore North, Bangalore, Karnataka 560001, India</p>
       </footer>
     </div>
   );
