@@ -1,0 +1,76 @@
+/* Adding money, budgets, requests, and what was bought. */
+.block { display: block; }
+
+/* ---- Add Money */
+.box.waiting { color: var(--text-muted); }
+.paidBy { display: flex; align-items: center; justify-content: center; gap: var(--space-tight); color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); }
+.unfolded { width: 100%; padding-block: var(--space-related); }
+.arrived { display: grid; justify-items: center; gap: var(--space-section); padding-block: var(--space-page); }
+.arrivedWords { display: grid; align-content: start; justify-items: center; gap: var(--space-section); min-height: 7rem; text-align: center; }
+.arrivedWords > * { animation: arrive 0.45s var(--ease-enter) both; }
+.arrivedWords > :nth-child(2) { animation-delay: 0.07s; }
+.arrivedWords h2 { display: flex; align-items: center; gap: var(--space-related); }
+.arrivedWords h2 svg { color: var(--success); }
+@keyframes arrive { from { opacity: 0; translate: 0 8px; } }
+
+/* ---- Budgets */
+.budgetCard .terms { color: var(--text-muted); }
+.budgetCard.off :is(.face, .cardMoney) { opacity: 0.55; }
+.budgetEnd { display: flex; gap: var(--space-related); margin-top: auto; }
+.budgetEnd > :first-child { flex: 1; min-width: 0; }
+.budgetEnd .more { width: var(--control-height-sm); min-width: var(--control-height-sm); padding: 0; }
+.sentence { display: flex; align-items: center; gap: var(--space-group); }
+.sentence p { color: var(--text-secondary); }
+.sentence b { color: var(--foreground); font-weight: 500; font-variant-numeric: tabular-nums; }
+.choices { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-group); }
+/* Limits are the smaller print of a budget, so their amounts are smaller too. */
+.limits { --money-input-height: 48px; --text-3xl: var(--text-lg); --text-2xl: var(--text-lg); }
+div:has(> .limits) { padding-right: 0; } /* the fold's own space on the right would make these fields narrower than the ones above */
+
+/* ---- Requests */
+.asks { display: grid; gap: var(--space-group); margin: 0; padding: 0; list-style: none; }
+.ask { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-section); }
+.askWords { display: grid; gap: var(--space-group); min-width: 0; }
+.askTop { align-items: flex-start; }
+.askPrice { flex: none; color: var(--text-secondary); }
+.askPrice strong { color: var(--foreground); font: var(--h2); letter-spacing: var(--h2-tracking); font-variant-numeric: tabular-nums; }
+.askEnd { grid-column: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--space-group); padding-top: var(--space-group); border-top: 1px solid var(--border-subtle); }
+.askEnd .row { flex: none; }
+
+/* ---- Subscriptions and payments */
+.bought { display: grid; flex: none; width: 2.25rem; height: 2.25rem; border-radius: var(--radius-control); font: var(--label); }
+.spent { display: grid; justify-items: end; }
+
+/* ---- a receipt */
+.paper { position: relative; display: grid; gap: var(--space-section); width: min(100%, 24rem); margin: var(--space-section) auto; padding: var(--space-block) var(--space-block); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.paper header { display: grid; justify-items: center; gap: var(--space-hair); text-align: center; }
+.paper header > :last-child { margin-top: var(--space-group); }
+.paper header strong { font: var(--h2); letter-spacing: var(--h2-tracking); }
+.paperMark { width: 2.25rem; margin-bottom: var(--space-related); fill: currentColor; }
+.lines { margin: 0; padding-block: var(--space-related); border-block: 1px dashed var(--border-strong); }
+.lines > div { display: flex; justify-content: space-between; gap: var(--space-section); padding-block: var(--space-related); }
+.lines dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lines .sumLine { font: var(--h2); letter-spacing: var(--h2-tracking); }
+.paper .facts > div { padding-block: var(--space-tight); border: 0; font: var(--small); letter-spacing: var(--small-tracking); }
+.paper footer { display: grid; justify-items: center; padding-top: var(--space-section); border-top: 1px dashed var(--border-strong); color: var(--text-muted); font: var(--caption); letter-spacing: var(--caption-tracking); }
+
+/* ---- Org */
+.spending { display: grid; gap: var(--space-group); }
+/* The bars of a list are only comparable when they are equally long, so the amounts share one width. */
+.shares .rowAmount { min-width: 5.5rem; text-align: end; }
+.shares .bar { margin-block: var(--space-tight); }
+.shares .bought { width: 1.75rem; height: 1.75rem; }
+
+@media (max-width: 639px) {
+  .askEnd { grid-column: 1 / -1; flex-direction: column; align-items: stretch; }
+  .askEnd .row { justify-content: flex-end; }
+  .rows > li.wideEnd > .bought ~ .rowEnd { padding-left: calc(2.25rem + var(--space-group)); }
+  .ask { gap: var(--space-group); }
+}
+@media (prefers-reduced-motion: reduce) { .arrivedWords > * { animation: none; } }
+/* Only the paper prints. */
+@media print {
+  body:has(.paper) * { visibility: hidden; }
+  .paper, .paper * { visibility: visible !important; }
+  .paper { position: fixed; inset: 1cm 0 auto; }
+}

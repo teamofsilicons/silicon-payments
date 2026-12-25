@@ -1,0 +1,30 @@
+[package]
+name = "silicon-payments-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "payments-api"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+uuid.workspace = true
+silicon-accounts-client = "0.8"
+axum = "0.8"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "json", "migrate", "macros", "tls-rustls-ring-native-roots"] }
+tower-http = { version = "0.7", features = ["fs"] }
+chrono = "0.4"
+sha2 = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+aes-gcm = "0.10"
+url = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

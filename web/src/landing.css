@@ -1,0 +1,105 @@
+/* The page before signing in. Its shape and measures follow accounts.teamofsilicons.com. */
+html:has(.lp), body:has(.lp) { background: var(--surface); }
+.lp { --edge: clamp(1.5rem, 6vw, 4rem); min-height: 100svh; background: var(--surface); color: var(--foreground); }
+.lp > main { outline: none; }
+.lp :is(h1, h2) { font-family: var(--font-display); }
+
+.lpSkip { position: fixed; z-index: var(--layer-toast); top: var(--space-related); left: var(--space-related); padding: var(--space-related) var(--space-group); border-radius: var(--radius-control); background: var(--surface-raised); color: var(--foreground); font: var(--label); letter-spacing: var(--label-tracking); text-decoration: none; transform: translateY(calc(-100% - var(--space-block))); }
+.lpSkip:focus-visible { box-shadow: var(--shadow-floating); transform: none; }
+.lpHeader { position: sticky; top: 0; z-index: var(--layer-sticky); padding: clamp(0.75rem, 2.75svh, 1.5rem) clamp(1rem, 5vw - 1.5rem, 4rem) 0.75rem; background: var(--surface); }
+.lpHeader:has(:focus-visible) { z-index: calc(var(--layer-sticky) + 1); }
+.lpBar { display: grid; grid-template-columns: 1fr max-content 1fr; align-items: center; gap: var(--space-group); }
+.lpBar .brand { min-height: var(--control-height-md); }
+.lpLinks { position: relative; isolation: isolate; display: flex; gap: var(--space-tight); padding: var(--space-hair); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); }
+.lpHighlight { z-index: -1; border-radius: calc(var(--radius-control) - 2px); background: color-mix(in oklab, var(--foreground) 5%, transparent); }
+.lpLinks a { display: flex; align-items: center; min-height: var(--control-height-sm); padding-inline: var(--space-group); border-radius: calc(var(--radius-control) - 2px); color: var(--text-muted); font: var(--label); letter-spacing: var(--label-tracking); white-space: nowrap; text-decoration: none; transition: color var(--duration-fast) var(--ease-standard); }
+.lpLinks a:is(:hover, :focus-visible) { color: var(--foreground); }
+.lpLinks a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lpActions { display: flex; align-items: center; justify-self: end; gap: var(--space-related); }
+.lpMenu { display: none; place-items: center; width: var(--control-height-lg); height: var(--control-height-lg); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); color: var(--foreground); cursor: pointer; }
+.lpMenu:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The mark, as large as the window: an ink ground, and on it the paper bar, which opens into a balance. */
+.lpHero { --primary: var(--paper); --primary-hover: #FFFFFF; --primary-pressed: #DAD4CA; --primary-foreground: var(--ink); --focus-outline: var(--paper); display: grid; align-content: space-between; gap: clamp(2rem, 6svh, 4.5rem); min-height: min(calc(100svh - 6rem), 56rem); margin-inline: clamp(0.75rem, 1.7vw, 1.5rem); padding: clamp(2rem, 7svh, 4.5rem) clamp(1.25rem, 4.6vw, 4.5rem) clamp(1.25rem, 4.6vw, 4.5rem); border-radius: clamp(1.5rem, 3.4vw, 3rem); background: var(--ink); color: var(--paper); }
+/* The notice above the header takes its height from the panel, so the first screen still ends with it. */
+@media (width >= 62rem) { .testBar ~ main .lpHero { min-height: min(calc(100svh - 8rem), 56rem); } }
+.lpCopy { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(17rem, 1fr); align-items: end; gap: var(--space-block) clamp(2rem, 5vw, 5rem); }
+.lpCopy h1 { max-width: 10em; font-size: clamp(2.5rem, min(6.1vw, 10.5svh), 5.5rem); font-weight: 500; line-height: 1; letter-spacing: -0.035em; text-wrap: balance; }
+.lpCopy p { max-width: 24em; margin-bottom: var(--space-block); color: color-mix(in oklab, var(--paper) 82%, var(--ink)); font-size: clamp(1rem, 1.35vw, 1.1875rem); line-height: 1.5; }
+.lpCopy [data-variant="secondary"] { --surface: transparent; --foreground: var(--paper); --surface-muted: color-mix(in oklab, var(--paper) 10%, var(--ink)); --border: color-mix(in oklab, var(--paper) 34%, var(--ink)); }
+.sheet { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2.4fr); gap: clamp(1.5rem, 4vw, 4rem); margin: 0; padding: clamp(1.25rem, 2.6vw, 2.25rem); border-radius: clamp(1rem, 2vw, 1.75rem); background: var(--paper); color: var(--ink); }
+.sheetTop { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-block); }
+.sheetTop .brandMark { height: 13px; align-self: flex-start; }
+.sheetTop span { display: block; color: color-mix(in oklab, var(--ink) 74%, var(--paper)); font: var(--small); }
+.sheetTop strong { font-size: clamp(2.25rem, 4.2vw, 3.5rem); font-weight: 500; line-height: 1.1; letter-spacing: var(--tracking-display); font-variant-numeric: tabular-nums; }
+.sheet table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sheet :is(th, td) { padding: 0.6875rem 1rem 0.6875rem 0; border-top: 1px solid color-mix(in oklab, var(--ink) 15%, var(--paper)); text-align: start; white-space: nowrap; }
+.sheet th { padding-top: 0; border: 0; color: color-mix(in oklab, var(--ink) 74%, var(--paper)); font: var(--caption); letter-spacing: var(--caption-tracking); }
+.sheet :is(th, td):nth-child(n + 4) { padding-right: 0; padding-left: 1rem; text-align: end; }
+.sheet td:nth-child(3) { font-family: var(--font-mono); font-size: 0.86em; }
+.sheet td:is(:nth-child(1), :nth-child(3), :nth-child(5)) { color: color-mix(in oklab, var(--ink) 74%, var(--paper)); }
+
+/* Why it exists: large, and grey until it is scrolled to where it is read. */
+.story { width: calc(100% - 2 * var(--edge)); max-width: 50.5rem; margin: clamp(6rem, 22svh, 12rem) auto 0; font-size: clamp(1.5rem, 4.2vw, 2.375rem); font-weight: 500; line-height: 1.4; letter-spacing: -0.02em; }
+.story p + p { margin-top: 1lh; }
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .sheet { animation: bar 1.1s 0.1s var(--ease-enter) backwards; }
+  .sheet > * { animation: arriving 0.6s 0.55s var(--ease-enter) backwards; }
+  @keyframes bar { from { clip-path: inset(39% 42.5% round 0.5rem); } }
+  @keyframes arriving { from { opacity: 0; } }
+  @supports (animation-timeline: view()) {
+    .story [data-word] { display: inline-block; animation: read linear both; animation-timeline: view(); animation-range: cover 14% cover 40%; }
+    @keyframes read { from { color: var(--neutral-5); } }
+  }
+}
+
+/* The checkout anyone can use. */
+.lpTry { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-block); max-width: calc(64rem + 2 * var(--edge)); margin-inline: auto; padding: clamp(4rem, 14svh, 8rem) var(--edge) 0; scroll-margin-top: 2rem; }
+.lpTry > h2 { font-size: clamp(1.75rem, 4vw, 2.75rem); font-weight: 500; letter-spacing: var(--tracking-display); }
+.lpTry > :is(.two, .lpCheckout) { width: 100%; }
+.lpChoose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-section) var(--space-page); }
+.lpCheckout { overflow: hidden; border: 1px solid var(--border); border-radius: calc(var(--radius-card) * 1.3); }
+.lpCheckout .checkoutColumn { max-width: none; min-height: 25rem; padding: var(--space-page); }
+.lpCheckout .total { margin-top: auto; }
+.lpCheckout .always { margin-top: 0; padding-top: 0; }
+.lpCheckout .buyingPrice h1 { font-size: var(--text-base); }
+.lpAsk { display: flex; align-items: center; gap: var(--space-group); }
+.lpAsk > :first-child { flex: none; }
+@media (prefers-reduced-motion: no-preference) { .lpSides { animation: rise 0.45s var(--ease-enter) backwards; } }
+.lpTry > button { margin-top: var(--space-section); }
+.lpPromises { max-width: calc(64rem + 2 * var(--edge)); margin: clamp(6rem, 18svh, 10rem) auto 0; padding-inline: var(--edge); }
+.lpPromises h2 { margin-bottom: var(--space-page); font-size: clamp(1.75rem, 4vw, 2.75rem); font-weight: 500; letter-spacing: var(--tracking-display); }
+.lpPromises dl { margin: 0; border-bottom: 1px solid var(--border); }
+.lpPromises dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: baseline; gap: var(--space-tight) var(--space-page); padding-block: var(--space-block); border-top: 1px solid var(--border); }
+.lpPromises dt { font-size: var(--text-lg); font-weight: 500; }
+.lpPromises dd { margin: 0; color: var(--text-secondary); text-wrap: pretty; }
+.lpMore { max-width: calc(64rem + 2 * var(--edge)); margin: clamp(4rem, 12svh, 7rem) auto 0; padding-inline: var(--edge); }
+.lpFooter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-section); margin-top: clamp(4rem, 12svh, 7rem); padding: var(--space-block) var(--edge); border-top: 1px solid var(--border); }
+.lpFooter nav { display: flex; flex-wrap: wrap; gap: var(--space-tight) var(--space-block); }
+.lpFooter nav a { color: var(--text-secondary); font: var(--label); text-decoration: none; }
+.lpFooter nav a:hover { color: var(--foreground); }
+.lpFooter p { flex-basis: 100%; margin: 0; color: var(--text-muted); font: var(--small); }
+
+@media (width < 55rem) {
+  .lpBar { grid-template-columns: 1fr max-content; }
+  .lpLinks, .lpDemo { display: none; }
+  .lpMenu { display: grid; }
+}
+@media (width < 62rem) {
+  .lpHero { min-height: 0; }
+  .lpCopy, .sheet { grid-template-columns: minmax(0, 1fr); }
+  .lpCopy h1 { font-size: clamp(2.5rem, 10.4vw, 5rem); }
+}
+@media (width < 36rem) {
+  .lpPromises dl > div { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-section); }
+  /* On a phone the statement keeps what, who and how much. */
+  .sheet :is(th, td):is(:nth-child(1), :nth-child(5)) { display: none; }
+  .sheet table { font: var(--small); }
+  .sheet td:nth-child(2) { white-space: normal; }
+  .lpCheckout .checkoutColumn { min-height: 0; padding: var(--space-block); }
+  .lpCheckout .paying .checkoutColumn { min-height: 21rem; }
+}
+/* Below 388px the name and the button do not both fit: the name stays whole, and Log in is in the menu. */
+@media (width < 24.25rem) { .lpLogin { display: none; } }
+@media (width < 22rem) { .lpCheckout .flow { margin-inline: calc(var(--space-section) * -1); } }

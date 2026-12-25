@@ -1,0 +1,64 @@
+/* The selling side: an app's pages, and the checkout preview beside the forms that change it. */
+.selling {
+  display: contents;
+
+  .apps .appLogo { width: 2.5rem; height: 2.5rem; font: var(--h2); }
+  .waiting { align-content: center; padding: var(--space-section); border: 1px solid var(--border); border-radius: var(--radius-card); }
+  .openApp { display: flex; align-items: flex-end; gap: var(--space-related); max-width: 24rem; }
+  .openApp.wide { max-width: none; }
+  .openApp > :first-child { flex: 1; min-width: 0; }
+
+  .which { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-related); }
+  .often { align-self: flex-start; }
+  .sectionHead > .row:has(> .fits) { min-width: 0; }
+  .held { padding-right: var(--space-group); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .showAll { align-self: center; }
+  .withStatus { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight) var(--space-related); }
+  .stacked { display: flex; flex-direction: column; align-items: flex-end; }
+  .rowDetail > .bar { margin-top: var(--space-related); }
+  .ranked .stacked { min-width: 9.25rem; }
+  /* The arrows of a list line up, whether a button or a badge follows. */
+  .goods .rowEnd { min-width: 8.25rem; }
+  .fault > * { flex: 1; min-width: 0; }
+  /* A finished step steps back. */
+  .setup li:has(> .rowIcon.in) { min-height: 2.75rem; color: var(--text-secondary); }
+
+  /* Numbers in even columns, so a row of them never leaves one alone. */
+  .four > .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .three > .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  /* What is being changed, and the checkout it changes. */
+  .beside { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; align-items: start; gap: var(--space-page); }
+  .shown { position: sticky; top: calc(var(--top-height, 0px) + 5.5rem); display: grid; gap: var(--space-related); }
+  .beside > .form > .hero { padding-top: 0; }
+  .beside > .form > .section { margin-top: 0; }
+  .colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--space-related); min-width: 0; margin: 0; padding: 0; border: 0; }
+  .colours [aria-haspopup="dialog"] { width: 100%; }
+  .colours legend { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--control-height-sm); padding: 0; font: var(--label); letter-spacing: var(--label-tracking); }
+
+  /* An event opens in place, to what was sent. */
+  .delivery { flex: 1; min-width: 0; }
+  .delivery > summary, .fold > summary { cursor: pointer; list-style: none; }
+  .delivery > summary::-webkit-details-marker, .fold > summary::-webkit-details-marker { display: none; }
+  .delivery .chevron, .fold .chevron { transition: rotate var(--duration-fast) var(--ease-standard); }
+  .delivery[open] .chevron, .fold[open] .chevron { rotate: 180deg; }
+  .deliveryBody { display: grid; gap: var(--space-group); min-width: 0; padding: var(--space-related) var(--space-group) var(--space-group); }
+  /* The list cuts off what leaves it, so the focus ring stays inside. */
+  .delivery > summary { --focus-outline-offset: -2px; }
+  .fold > summary { display: inline-flex; align-items: center; gap: var(--space-tight); min-height: var(--control-height-sm); border-radius: var(--radius-control); color: var(--text-secondary); font: var(--label); letter-spacing: var(--label-tracking); }
+
+  @media (max-width: 1023px) {
+    .beside { grid-template-columns: minmax(0, 1fr); }
+    .shown { position: static; }
+  }
+  @media (max-width: 639px) {
+    .four > .stats, .three:not(.few) > .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .few .stat { padding-inline: var(--space-group); }
+    .goods .chevron { display: none; }
+    /* A colour opens to the right of its swatch, so on a phone each has a line of its own. */
+    .colours { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) { .delivery .chevron, .fold .chevron { transition: none; } }
+}
+/* In a dialog, which opens outside the page. */
+.linkFor { display: grid; gap: var(--space-tight); font: var(--label); letter-spacing: var(--label-tracking); }

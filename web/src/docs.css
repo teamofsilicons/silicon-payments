@@ -1,0 +1,23 @@
+/* One readable column in the page box, with the list of pages beside it (in the menu on a phone). */
+.docsPage { width: 100%; max-width: calc(44rem + var(--gutter) * 2); margin-inline: auto; padding: calc(var(--space-page) * 1.5) var(--gutter) calc(var(--space-page) * 2); }
+.docsHome { width: 100%; }
+.docsPage .prose > div:first-child > :first-child { margin-top: 0; }
+.docsPage .prose :not(pre) > code { overflow-wrap: anywhere; }
+/* A table that does not fit scrolls sideways, so an address in it is never cut mid-word. */
+.docsPage .prose td code { overflow-wrap: normal; }
+.docsPage .prose td:nth-child(n + 3) { min-width: 11rem; }
+.docsPage .prose th { font-weight: var(--weight-medium); color: var(--text-muted); white-space: nowrap; }
+
+/* The button stays in the corner while a long line scrolls under it. */
+.docsCode { position: relative; margin: 0 0 var(--space-section); }
+.docsPage .docsCode pre { margin: 0; padding: var(--space-group) calc(var(--space-page) + var(--space-section)) var(--space-group) var(--space-section); font-size: var(--text-sm); }
+.docsPage .docsCode pre code { font-size: inherit; }
+.docsCode > button { position: absolute; top: var(--space-tight); inset-inline-end: var(--space-tight); background: var(--neutral-1); box-shadow: 0 0 0 calc(var(--space-tight) - 1px) var(--neutral-1); }
+
+.docsNext { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-section); margin-top: var(--space-page); }
+.docsNext > a { display: grid; gap: var(--space-hair); align-content: start; padding: var(--space-group) var(--space-section); border: 1px solid var(--border); border-radius: var(--radius-card); color: var(--foreground); text-decoration: none; }
+.docsNext > a[rel="next"] { grid-column: 2; text-align: end; }
+.docsNext > a > span { display: inline-flex; align-items: center; gap: var(--space-tight); font: var(--small); color: var(--text-muted); }
+.docsNext > a[rel="next"] > span { justify-content: flex-end; }
+@media (hover: hover) { .docsNext > a:hover { background: var(--surface-muted); } }
+@media (max-width: 899px) { .docsPage { padding-block: var(--space-page); } }

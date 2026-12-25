@@ -1,0 +1,33 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "payments-web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "-C",
+        "web",
+        "dev"
+      ],
+      "port": 8861
+    },
+    {
+      "name": "developer-site",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "NODE_OPTIONS=--experimental-sqlite",
+        "PORT=8855",
+        "NEXT_DIST_DIR=.next-8855",
+        "ACCOUNTS_API_URL=http://127.0.0.1:8849",
+        "ACCOUNTS_PUBLIC_URL=http://localhost:8850",
+        "DEVELOPER_PUBLIC_URL=http://localhost:8855",
+        "NEXT_PUBLIC_SILICON_PAYMENTS_URL=http://localhost:8860",
+        "pnpm",
+        "-C",
+        "/Users/codanium/Documents/silicon/silicon-accounts/developer",
+        "dev"
+      ],
+      "port": 8855
+    }
+  ]
+}

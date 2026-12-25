@@ -1,0 +1,270 @@
+/* Layout only. Type, colours and controls come from Silicon UI's tokens; the measures are the ones accounts.teamofsilicons.com uses.
+   The checkout, the demo and the page before signing in each have a file of their own. */
+:root {
+  /* What Silicon Accounts sets on top of Silicon UI. */
+  --focus-ring: var(--accent-subtle);
+  --page-narrow: 960px;
+  --gutter: clamp(16px, 4vw, 32px);
+  --radius-card: 14px;
+  /* The two colours of the Team of Silicons mark. Together they stand for the Silicon Balance, wherever it is shown. */
+  --ink: #181818;
+  --paper: #EDE8E0;
+  --series-1: #1F5CB1; --series-2: #7A4FC4; --series-3: #B7791F; --series-4: #2B7148;
+}
+/* A squircle needs a larger radius to look as round as a circle's corner. */
+@supports (corner-shape: squircle) { :root { --radius-card: 22.4px; } }
+[role="dialog"] { --dialog-description-colour: var(--text-soft); --field-hint-size: var(--text-sm); --field-hint-colour: var(--text-secondary); }
+[data-variant="secondary"] { --border: color-mix(in oklab, var(--foreground) 16%, transparent); }
+[data-variant="danger"]:not(:disabled) { --surface-muted: color-mix(in oklab, var(--danger) 8%, var(--surface)); }
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--background); color: var(--foreground); font: var(--body); letter-spacing: var(--body-tracking); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, p, figure, blockquote { margin: 0; }
+h2 { font: var(--h2); letter-spacing: var(--h2-tracking); text-wrap: balance; }
+h3 { font: var(--h3); letter-spacing: var(--h3-tracking); }
+p { text-wrap: pretty; }
+a { color: inherit; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+.muted { color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); }
+.soft { color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
+.mono { font-family: var(--font-mono); font-size: 0.86em; letter-spacing: 0; overflow-wrap: anywhere; }
+.center { text-align: center; justify-content: center; }
+.up { color: var(--success); }
+.down { color: var(--danger); }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---- the frame */
+.brand { display: inline-flex; align-items: center; gap: var(--space-group); min-width: 0; font: var(--body); font-weight: 500; letter-spacing: var(--tracking-body); color: var(--foreground); text-decoration: none; }
+.brandText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brandText b { color: var(--text-muted); font-weight: 500; }
+.brandMark { flex: none; width: auto; height: 11px; }
+/* Accounts draws its sidebar at 18px icons and 16px words; NavList has no size for that yet. */
+.sideNav svg { width: 18px; height: 18px; }
+.sideNav a { font-size: var(--text-base); }
+/* shortcut: the sidebar's sliding hover marker paints over section labels as it passes; drop this once Silicon UI's NavSection lifts its own label. */
+.sideNav [class*="_sectionLabel_"] { position: relative; z-index: 1; }
+/* The foot of the sidebar: which money, then whose account. */
+.sideFoot { display: grid; gap: var(--space-related); min-width: 0; }
+.sideFoot .modeSwitch { justify-self: start; margin-inline: var(--space-tight); }
+.testBar { display: flex; align-items: center; justify-content: center; gap: var(--space-related); min-height: 2rem; padding: var(--space-tight) var(--space-inset); background: color-mix(in oklab, var(--warning) 9%, var(--surface)); color: var(--warning); font: var(--label); letter-spacing: var(--label-tracking); text-align: center; }
+.testBar svg { flex: none; }
+
+/* ---- a page: one centred column, 960px at most, sections 32px apart and a heading 8px above what it names */
+.page { display: flex; flex-direction: column; gap: var(--space-section); width: 100%; max-width: var(--page-narrow); margin-inline: auto; padding: var(--space-section) var(--gutter) calc(var(--space-page) * 2); animation: page-in var(--duration-considered) var(--ease-enter); }
+.page.wide { max-width: 80rem; }
+@keyframes page-in { from { opacity: 0; transform: translateX(12px); filter: blur(2px); } }
+.narrow { display: flex; flex-direction: column; gap: var(--space-section); width: 100%; max-width: 32rem; margin-inline: auto; }
+.section { display: flex; flex-direction: column; gap: var(--space-related); min-width: 0; margin-top: var(--space-section); }
+.page > .section:first-child { margin-top: 0; }
+.sectionHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-group); min-height: var(--control-height-sm); }
+.sectionTitle { display: flex; align-items: center; gap: var(--space-tight); min-width: 0; }
+.seeAll { display: inline-flex; align-items: center; gap: var(--space-hair); flex: none; color: var(--text-secondary); font: var(--label); letter-spacing: var(--label-tracking); text-decoration: none; }
+.seeAll:hover { color: var(--foreground); }
+/* What a section is about is one press away, not a paragraph on every page. */
+.about { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: var(--radius-full); background: none; color: var(--text-muted); cursor: pointer; }
+.about:hover, .about[data-state="open"] { background: var(--surface-muted); color: var(--foreground); }
+.about:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.aboutText { max-width: 22rem; font: var(--small); color: var(--text-secondary); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-group); }
+.row.tight { gap: var(--space-related); }
+.row.end { justify-content: flex-end; flex-wrap: nowrap; }
+.between { display: flex; align-items: center; justify-content: space-between; gap: var(--space-section); }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-section); align-items: start; }
+/* Two boxes side by side end together. */
+.two:has(> .section > .box) { align-items: stretch; }
+.two > .section > .box { flex: 1; }
+
+/* ---- the number a page is about, its action at the end */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-section); padding-top: var(--space-section); }
+.heroText { display: flex; flex-direction: column; gap: var(--space-hair); min-width: 0; }
+.heroLabel { font: var(--label); letter-spacing: var(--label-tracking); color: var(--text-secondary); }
+.heroValue { font: var(--display); font-size: clamp(2.25rem, 6vw, 2.75rem); letter-spacing: var(--tracking-display); font-variant-numeric: tabular-nums; }
+.heroFacts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-related) var(--space-page); margin: 0; }
+.heroFacts dt { font: var(--hint); color: var(--text-muted); }
+.heroFacts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.receipt .heroValue { font-size: var(--text-2xl); }
+.purse { background: var(--ink); color: var(--paper); }
+.hero.purse { --foreground: var(--paper); --primary: var(--paper); --primary-hover: #FFFFFF; --primary-pressed: #DAD4CA; --primary-foreground: var(--ink); --focus-outline: var(--paper); --accent: var(--paper); position: relative; align-items: end; gap: var(--space-block); margin-top: var(--space-section); padding: var(--space-block); border-radius: calc(var(--radius-card) * 1.3); }
+.hero.purse > .brandMark { position: absolute; top: calc(var(--space-block) + 4px); right: var(--space-block); height: 13px; }
+.hero.purse :is(.heroLabel, .muted, dt) { color: color-mix(in oklab, var(--paper) 72%, var(--ink)); }
+.hero.purse .heroLabel { margin-bottom: clamp(1.5rem, 5vw, 3.25rem); }
+.hero.purse .heroValue { font-size: clamp(2.75rem, 8vw, 4.25rem); line-height: 1.05; }
+.hero.purse .heroValue > * { font: inherit; letter-spacing: inherit; }
+.hero.purse .heroFacts { padding-top: var(--space-section); border-top: 1px solid color-mix(in oklab, var(--paper) 18%, var(--ink)); }
+
+/* ---- boxes and lists */
+.box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--space-section); min-width: 0; }
+.rows { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
+.rows > li { display: flex; align-items: center; gap: var(--space-group); min-width: 0; min-height: 3.625rem; padding: var(--space-related) var(--space-group); }
+.rows > li + li { border-top: 1px solid var(--border-subtle); }
+/* A row that opens something is a link from edge to edge. */
+.rows > li.linked { padding: 0; }
+.rowLink { --focus-outline-offset: -2px; display: flex; flex: 1; align-items: center; gap: var(--space-group); min-width: 0; min-height: 3.625rem; padding: var(--space-related) var(--space-group); color: inherit; text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .rowLink:hover { background: var(--neutral-1); } }
+.rowLink:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-control); }
+.rowIcon { display: grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-control); background: var(--surface-muted); color: var(--text-secondary); }
+.rowIcon.in { background: color-mix(in oklab, var(--success) 12%, var(--surface)); color: var(--success); }
+.rowIcon.warning { background: color-mix(in oklab, var(--warning) 12%, var(--surface)); color: var(--warning); }
+.rowIcon.danger { background: color-mix(in oklab, var(--danger) 10%, var(--surface)); color: var(--danger); }
+.rowBody { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.rowTitle { overflow-wrap: anywhere; }
+.rowTitle a { text-decoration: none; }
+.rowTitle a:hover { text-decoration: underline; }
+.rowDetail { font: var(--small); letter-spacing: var(--small-tracking); color: var(--text-soft); overflow-wrap: anywhere; }
+.rowAmount { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rowEnd { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--space-related); }
+.chevron { flex: none; color: var(--text-muted); }
+/* Amounts end in one line, whether or not a row has a chevron after them. */
+.feed:has(.linked) .rows > li:not(.linked) > .rowAmount { margin-right: calc(16px + var(--space-group)); }
+.feed { display: flex; flex-direction: column; gap: var(--space-page); }
+.feedDay { font: var(--h2); letter-spacing: var(--h2-tracking); margin: 0 0 var(--space-related); }
+/* Under a section's own heading the day is a label, not a second heading. */
+.section .feed { gap: var(--space-section); }
+.section .feedDay { font: var(--caption); letter-spacing: var(--caption-tracking); color: var(--text-muted); }
+
+.retry { display: flex; width: fit-content; margin-block-start: var(--space-related); }
+
+.table { border: 1px solid var(--border); border-radius: var(--radius-card); overflow-x: auto; background: var(--surface); }
+/* The table brings its own frame; ours is the one that shows. */
+.page .table > div { border: 0; border-radius: 0; }
+.page .table th, .page .table th button { padding-inline: var(--space-group); }
+.page .table td { height: 3rem; padding-inline: var(--space-group); }
+/* Cells keep to one line, so an amount or an id never breaks in two; the table scrolls sideways instead. Long text opts out. */
+.table td, .table th { white-space: nowrap; }
+.table .wrap { display: block; white-space: normal; min-width: 16rem; }
+.table .mono { overflow-wrap: normal; }
+.table a { text-decoration: none; }
+.table a:hover, .table a:hover strong { text-decoration: underline; }
+
+/* Numbers side by side in one card, a hairline between them. */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
+.stat { display: flex; flex-direction: column; gap: var(--space-hair); padding: var(--space-group) var(--space-section); min-width: 0; box-shadow: 1px 0 0 var(--border-subtle), 0 1px 0 var(--border-subtle); }
+.statLabel { font: var(--caption); letter-spacing: var(--caption-tracking); color: var(--text-muted); }
+.statValue { font: var(--h1); letter-spacing: var(--h1-tracking); font-variant-numeric: tabular-nums; }
+.statHint { font: var(--hint); color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 0 var(--space-related); min-height: 1.2em; }
+.statHint .up, .statHint .down { font-weight: 500; }
+
+/* ---- who */
+.who { display: inline-flex; align-items: center; gap: var(--space-group); min-width: 0; vertical-align: middle; }
+.whoText { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.whoName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.whoId { font: var(--hint); font-family: var(--font-mono); letter-spacing: 0; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.face { display: grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; padding: 3px; border-radius: var(--radius-control); background: var(--surface-muted); overflow: hidden; }
+.face.lg { width: 2.5rem; height: 2.5rem; padding: 5px; }
+.face :is(img, svg:not(.lucide)) { width: 100%; height: 100%; object-fit: contain; }
+
+/* ---- cards: a Silicon and its budget, an app, something for sale */
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-group); margin: 0; padding: 0; list-style: none; }
+.cards > li { display: grid; min-width: 0; }
+.card { display: flex; flex-direction: column; gap: var(--space-section); min-width: 0; padding: var(--space-section); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--foreground); font: inherit; letter-spacing: inherit; text-align: start; text-decoration: none; transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); }
+a.card, button.card { cursor: pointer; }
+a.card:focus-visible, button.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { a.card:hover, button.card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raised); } }
+.cardHead { display: flex; align-items: center; gap: var(--space-group); min-width: 0; }
+.cardHead > .whoText { flex: 1; }
+/* A person's picture is as large as a Silicon's here, so names line up. */
+:is(.cardHead, .ask) > :first-child { width: 2.5rem; height: 2.5rem; }
+.cardName { overflow: hidden; font: var(--h3); letter-spacing: var(--h3-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.cardId { overflow: hidden; font: var(--caption); font-family: var(--font-mono); letter-spacing: 0; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.cardMoney { display: grid; align-content: start; gap: var(--space-related); font: var(--small); letter-spacing: var(--small-tracking); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.cardMoney b { color: var(--foreground); font: var(--h2); letter-spacing: var(--h2-tracking); }
+/* How much is left of something: one flat bar. */
+.bar { display: flex; height: 4px; overflow: hidden; border-radius: var(--radius-full); background: var(--neutral-4); }
+.bar > span { display: block; min-width: 3px; height: 100%; border-radius: var(--radius-full); background: var(--tint, var(--foreground)); transition: width var(--duration-expressive) var(--ease-standard); }
+
+/* ---- forms */
+.form { display: flex; flex-direction: column; gap: var(--space-section); }
+.formEnd { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-related); }
+.quote { margin: 0; padding-left: var(--space-group); border-left: 2px solid var(--border-strong); color: var(--text-soft); }
+.copy { display: flex; align-items: center; justify-content: space-between; gap: var(--space-related); background: var(--surface-muted); border-radius: var(--radius-control); padding: var(--space-related) var(--space-group); }
+.breakdown, .facts { margin: 0; display: flex; flex-direction: column; }
+.breakdown > div, .facts > div { display: flex; justify-content: space-between; gap: var(--space-section); padding: var(--space-related) 0; border-bottom: 1px solid var(--border-subtle); }
+.breakdown > div:last-child, .facts > div:last-child { border-bottom: 0; }
+.breakdown dt, .facts dt { color: var(--text-secondary); }
+.breakdown dd, .facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.breakdown dd, .facts dt { white-space: nowrap; }
+.breakdown .total { border-top: 1px solid var(--border-strong); font-weight: 500; }
+.breakdown .total dt { color: var(--foreground); }
+/* The exchange rate is one hover away, not a row of its own. */
+.rateHint { display: block; margin: 0 0 0 auto; padding: 0; border: 0; background: none; color: var(--text-muted); font: var(--caption); cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.receipt { display: flex; flex-direction: column; gap: var(--space-related); padding: var(--space-block); }
+.always { display: flex; flex-wrap: wrap; gap: var(--space-tight) var(--space-section); font: var(--caption); letter-spacing: var(--caption-tracking); color: var(--text-muted); }
+
+/* ---- money on the move: from the person, into the Silicon Balance, on to the app */
+.flow { display: grid; grid-template-columns: 4.75rem minmax(1.5rem, 1fr) 6.25rem minmax(1.5rem, 1fr) 4.75rem; grid-template-rows: auto auto minmax(1.25rem, auto); align-items: start; row-gap: var(--space-hair); padding-block: var(--space-section); }
+.flow.two { grid-template-columns: 5.5rem minmax(4rem, 11rem) 9rem; justify-content: center; width: 100%; }
+/* Icon, name and amount line up across the stops, however long a name is. */
+.flowStop { display: grid; grid-row: 1 / span 3; grid-template-rows: subgrid; justify-items: center; text-align: center; }
+.flowIcon { position: relative; display: grid; place-items: center; width: 3rem; height: 3rem; margin-bottom: var(--space-tight); border-radius: var(--radius-container); transition: opacity var(--duration-expressive) var(--ease-standard); }
+.flowIcon > .appLogo { width: 100%; height: 100%; border-radius: inherit; font: var(--h2); }
+.flowStop:not(.landed) .flowIcon { opacity: 0.35; }
+.flowName { font: var(--label); letter-spacing: var(--label-tracking); overflow-wrap: anywhere; }
+.flowNote { font: var(--small); letter-spacing: var(--small-tracking); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.flowStop .flowNote > * { font: inherit; letter-spacing: inherit; }
+/* A line that is drawn as the money goes along it, with how much above it. */
+.flowTrack { position: relative; grid-row: 1; height: 3rem; }
+.flowTrack::before, .flowTrack::after { content: ""; position: absolute; top: calc(50% - 1px); right: 6px; left: 6px; height: 2px; background: var(--border); }
+.flowTrack::after { background: var(--foreground); scale: 0 1; transform-origin: left; transition: scale 0.9s var(--ease-in-out); }
+.flowTrack:is(.moving, .done)::after { scale: 1 1; }
+/* The middle stop is wider than its icon, so its lines reach in to stay centred. */
+.flow:not(.two) > :nth-child(2) { margin-right: -12px; }
+.flow:not(.two) > :nth-child(4) { margin-left: -12px; }
+@starting-style { .flowTrack.moving::after { scale: 0 1; } }
+.flowTrack > span { position: absolute; bottom: calc(50% + 5px); left: 50%; translate: -50%; color: var(--text-secondary); font: var(--caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.flowCheck { position: absolute; right: -5px; bottom: -5px; box-sizing: content-box; padding: 3px; border: 2px solid var(--surface); border-radius: var(--radius-full); corner-shape: round; background: var(--success); color: #FFFFFF; animation: land 0.35s var(--ease-enter); }
+@keyframes land { from { opacity: 0; scale: 0.6; } }
+
+/* ---- where the money comes from, on a map */
+.map { margin: 0; display: flex; flex-direction: column; gap: var(--space-related); }
+.map svg { width: 100%; max-width: 46rem; height: auto; align-self: center; }
+.map path { fill: var(--surface-muted); stroke: var(--surface); stroke-width: 0.6; }
+.map path.sold { fill: var(--series-1); }
+.map path:hover { stroke: var(--foreground); }
+
+/* ---- docs */
+.prose { line-height: 1.6; min-width: 0; }
+.prose h1 { font: var(--display); letter-spacing: var(--display-tracking); margin-bottom: var(--space-section); }
+.prose h2 { margin: var(--space-page) 0 var(--space-related); }
+.prose h3 { margin: var(--space-block) 0 var(--space-related); }
+.prose p, .prose ul, .prose ol, .prose pre, .prose table { margin: 0 0 var(--space-section); }
+.prose a { color: var(--accent-ink, var(--accent)); }
+.prose li { margin-bottom: var(--space-tight); }
+.prose code { font-family: var(--font-mono); font-size: 0.86em; letter-spacing: 0; background: var(--surface-muted); border-radius: var(--radius-detail); padding: 0.1em 0.3em; }
+.prose pre { background: var(--neutral-1); border: 1px solid var(--border); border-radius: var(--radius-container); padding: var(--space-section); overflow-x: auto; line-height: 1.5; }
+.prose pre code { background: none; padding: 0; }
+.prose table { border-collapse: collapse; width: 100%; display: block; overflow-x: auto; font: var(--small); }
+.prose th, .prose td { text-align: left; vertical-align: top; padding: var(--space-related) var(--space-group); border-bottom: 1px solid var(--border); }
+
+@media (max-width: 899px) {
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .sectionHead, .between { flex-wrap: wrap; }
+  .row.end { flex-wrap: wrap; }
+}
+@media (max-width: 639px) {
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .hero > .row { grid-column: 1 / -1; }
+  /* Several buttons go under a row's words; one stays at its end. */
+  .rows > li.wideEnd { flex-wrap: wrap; }
+  .rows > li.wideEnd > .rowEnd { width: 100%; justify-content: flex-start; padding-left: 2.5rem; }
+  .flow { grid-template-columns: 4.25rem minmax(1rem, 1fr) 5.5rem minmax(1rem, 1fr) 4.25rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page, .flowCheck { animation: none; }
+  .card, .bar > span, .rowLink, .flowIcon, .flowTrack::after { transition: none; }
+}
+@media print { .testBar { display: none; } }
+
+/* An open dialog makes the rest of the page ignore clicks; Razorpay's checkout opens above it and has to stay usable. */
+.razorpay-container { pointer-events: auto; }
+
+/* The balance's own mark, at the size of a row's icon. */
+.rowIcon.purse { background: var(--ink); color: var(--paper); }
+.rowIcon.purse > .brandMark { height: 6px; }
+
+/* The hidden "Skip to content" link keeps its shadow in the corner of the page until it is focused. */
+a[href="#page"]:not(:focus-visible) { box-shadow: none; }
+/* On a phone an event scrolls sideways, so its names and values can be read whole. */
+[role="tree"] > * { min-width: 32rem; }
+.agree { margin: 0; text-align: center; color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); }
+.agree a { color: inherit; }

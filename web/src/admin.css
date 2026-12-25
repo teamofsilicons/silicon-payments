@@ -1,0 +1,36 @@
+/* Numbers four across, two on a phone. */
+.fourAcross .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* What makes the margin, on one scale: the amounts keep one width so the bars can be compared. */
+.marginParts .rowDetail { display: grid; gap: var(--space-group); }
+.marginParts .rowAmount { min-width: 6.5rem; text-align: end; }
+.problems, .aboutText .notes { display: grid; gap: var(--space-tight); margin: 0; padding-inline-start: 1.1em; }
+.adminTable .table tr:has(.problems) > td { vertical-align: top; }
+.problems { font: var(--small); letter-spacing: var(--small-tracking); white-space: normal; overflow-wrap: anywhere; }
+/* The table holds its columns still for sorting, which nothing here does; free, a long id gets its room and the table scrolls. */
+.page .adminTable .table table { table-layout: auto; }
+.page .adminTable .table td { padding-block: var(--space-related); }
+/* What sellers write can be long: it breaks here, so the buttons stay in reach. */
+.adminTable .table strong { white-space: normal; overflow-wrap: break-word; }
+.adminTable .table .wrap { min-width: 10rem; }
+.cellName { display: none; }
+.adminTable .row:has(> .who) { flex-wrap: nowrap; }
+.fourAcross .statHint:empty { min-height: 0; }
+
+@media (max-width: 639px) { .fourAcross .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* From this width silicon-ui folds a row into two lines without its headings, which leaves ten bare numbers.
+   Here a row is a small card instead: what it is on top, then every value under its name, two across. */
+@media (max-width: 620px) {
+  .page .adminTable .table thead { display: none; }
+  .page .adminTable .table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-group); padding: var(--space-group); }
+  .page .adminTable .table tbody tr::after { display: none; }
+  .page .adminTable .table tbody tr td { order: 0; height: auto; margin: 0; padding: 0; white-space: normal; text-align: start; font: var(--small); letter-spacing: var(--small-tracking); color: var(--foreground); }
+  .page .adminTable .table tbody tr td:is(:first-child, :last-child:has(button), :has(.wrap, .problems)) { grid-column: 1 / -1; }
+  .page .adminTable .table tbody tr td:first-child { font: var(--text); }
+  .page .adminTable .table tbody tr td:first-child > .cellName, .page .adminTable .table tbody tr td:has(> .cell:empty, > .cell > span:empty:only-child) { display: none; }
+  .adminTable .cellName { display: block; font: var(--hint); color: var(--text-muted); }
+  .adminTable .cellName:empty { display: none; }
+  .adminTable .table .wrap { min-width: 0; }
+  .adminTable .whoId { white-space: normal; overflow-wrap: anywhere; }
+  .adminTable .row.end { justify-content: flex-start; }
+}

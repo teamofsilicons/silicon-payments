@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm exec vite build",
+  "outputDirectory": "dist",
+  "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }, { "key": "X-Content-Type-Options", "value": "nosniff" }] }],
+  "rewrites": [
+    { "source": "/v1/:path*", "destination": "https://backend.payments.teamofsilicons.com/v1/:path*" },
+    { "source": "/auth/:path*", "destination": "https://backend.payments.teamofsilicons.com/auth/:path*" },
+    { "source": "/healthz", "destination": "https://backend.payments.teamofsilicons.com/healthz" },
+    { "source": "/readyz", "destination": "https://backend.payments.teamofsilicons.com/readyz" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

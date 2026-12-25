@@ -1,0 +1,2 @@
+patchedDependencies:
+  '@teamofsilicons/silicon-ui@0.9.0': patches/@teamofsilicons__silicon-ui@0.9.0.patch

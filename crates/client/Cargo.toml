@@ -1,0 +1,17 @@
+[package]
+name = "silicon-payments-client"
+description = "Rust client for Silicon Payments: take payments, sell subscriptions and refund from your app."
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+uuid.workspace = true
+hmac = "0.12"
+sha2 = "0.10"
+
+[dev-dependencies]
+tokio.workspace = true
