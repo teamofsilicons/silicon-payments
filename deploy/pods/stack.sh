@@ -7,7 +7,7 @@ set -euo pipefail
 PODS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export NAME IMAGE=${IMAGE:-silicon-payments-pod}
 # Already on every machine that built the image, and it has Python.
-PYTHON_IMAGE=rust:1.98.0-bookworm
+PYTHON_IMAGE=rust:1-trixie
 
 random() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 export PG_PASSWORD=${PG_PASSWORD:-$(random 16)}
