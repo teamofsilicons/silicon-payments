@@ -48,9 +48,9 @@ STATE = "SELECT " + "||'|'||".join(
                   "requests", "earnings", "payouts", "webhooks", "(SELECT id FROM deliveries)", "(SELECT id FROM outbox)", "history", "rzp_revocations", "reconciliations"))
 
 
-def test(route, path, body=None, who=None, ok=(200,), strangers=(), wrong=(), anonymous=401, hidden=(), good=None, repeat=True, headers=None, raw_ok=False):
+def test(route, path, body=None, who=None, ok=(200,), strangers=(), wrong=(), anonymous=401, hidden=(), good=None, repeat=True, headers=None, reads_body=True):
     """strangers: (who, the codes they may get). None instead of codes: they get their own, without anything in `hidden`.
-    wrong: (what is wrong, body, codes) or (what, body, codes, path)."""
+    wrong: (what is wrong, body, codes) or (what, body, codes, path). reads_body=False: the body doesn't matter, so a broken one is no mistake."""
     method = route.split()[0]
     TESTED.add(route)
     mine = []
@@ -63,8 +63,14 @@ def test(route, path, body=None, who=None, ok=(200,), strangers=(), wrong=(), an
     asked = 0
     if anonymous:
         expect("without sign-in", call(method, path, body), anonymous)
-        expect("with a made-up sign-in", next(turn).call(method, path, body, token="made-up"), anonymous)
-        asked += 2
+        asked += 1
+        made_up = next(turn).call(method, path, body, token="made-up")
+        if route == "POST /v1/auth/logout":  # nothing to end, so it has ended
+            if (made_up.status, made_up.body) != (200, {"signed_out": True}):
+                mine.append(f"with a made-up sign-in: {made_up}")
+        else:
+            expect("with a made-up sign-in", made_up, anonymous)
+            asked += 1
     for other, codes in strangers:
         answer = call(method, path, body, other)
         asked += 1
@@ -78,7 +84,7 @@ def test(route, path, body=None, who=None, ok=(200,), strangers=(), wrong=(), an
         expect(what, call(method, other_path[0] if other_path else path, bad, who, headers=headers), codes)
         asked += 1
     changes = method != "GET" and not path.startswith(("/v1/auth/", "/v1/dev/", "/v1/razorpay/"))
-    if method in ("POST", "PUT", "PATCH") and body is not None:
+    if method in ("POST", "PUT", "PATCH") and body is not None and reads_body:
         answer = call(method, path, None, who, raw=b'{"cents": 5, "reason"', headers=headers)
         if not 400 <= answer.status < 500:
             mine.append(f"broken JSON: {answer}")
@@ -148,7 +154,7 @@ test("POST /v1/auth/switch", "/v1/auth/switch", {"account_uuid": bela.uuid}, hea
 foreign = [call("POST", "/v1/reports", {"message": "x"}, headers=h) for h in ({"cookie": f"sp_session={asha.token}"}, {"cookie": f"sp_session={asha.token}", "origin": "https://evil.example"})]
 check("A change with the browser's cookie needs our own site as its origin", [a.code for a in foreign] == ["origin_required", "invalid_origin"], [a.code for a in foreign])
 leaving = next(turn).sign_in("leaver")
-test("POST /v1/auth/logout", "/v1/auth/logout", {}, leaving, good=lambda a: a.body == {"signed_out": True})
+test("POST /v1/auth/logout", "/v1/auth/logout", {}, leaving, good=lambda a: a.body == {"signed_out": True}, reads_body=False)
 check("After signing out the session is over at both copies", [c.get("/v1/me", token=leaving.token).status for c in (one, two)] == [401, 401])
 
 print("\n--- Adding money")
@@ -171,7 +177,7 @@ test("POST /v1/topups/{id}/confirm", f"/v1/topups/{TOPUP}/confirm", {"razorpay_p
      good=lambda a: a.body["paid"] is True and a.body["newly_added"] is True,
      wrong=[("missing", {}, 422), ("wrong type", {"razorpay_payment_id": 5, "razorpay_signature": 5}, 422), ("not signed", {"razorpay_payment_id": PAYMENT["id"], "razorpay_signature": "0" * 64}, {"invalid_signature"}),
             ("another payment", {"razorpay_payment_id": other_order["id"], "razorpay_signature": sign}, {"invalid_signature"}), ("unknown", {"razorpay_payment_id": "x", "razorpay_signature": "x"}, 404, "/v1/topups/top_no/confirm")])
-test("POST /v1/topups/{id}/check", f"/v1/topups/{TOPUP}/check", {}, asha, strangers=[(u, 404) for u in (bela, nova, olga)], good=lambda a: a.body["paid"] is True and a.body["newly_added"] is False, wrong=[("unknown", {}, 404, "/v1/topups/top_no/check")])
+test("POST /v1/topups/{id}/check", f"/v1/topups/{TOPUP}/check", {}, asha, strangers=[(u, 404) for u in (bela, nova, olga)], good=lambda a: a.body["paid"] is True and a.body["newly_added"] is False, wrong=[("unknown", {}, 404, "/v1/topups/top_no/check")], reads_body=False)
 balance = test("GET /v1/balance", "/v1/balance", who=asha, strangers=[(bela, None), (olga, None), (SHOP, 401)], hidden=[asha.uuid, "c:asha"], good=lambda a: a.body["spendable_cents"] == 10_000, wrong=[("mode", None, 422, "/v1/balance?mode=real")])
 BALANCE = balance.body["balance_id"]
 test("GET /v1/history", "/v1/history?limit=5", who=asha, strangers=[(bela, None), (uma, None)], hidden=[TOPUP, asha.uuid, BALANCE], good=lambda a: a.body["items"][0]["cents"] == 10_000, wrong=[("mode", None, 422, "/v1/history?mode=real")])
@@ -316,7 +322,7 @@ print("\n--- Subscriptions")
 SUBSCRIPTION = {"kind": "subscription", "period": "month"}
 sub = call("POST", f"/v1/checkouts/{new_checkout(name='Pro', cents=600, **SUBSCRIPTION)}/pay", {}, asha).body["subscription"]["id"]
 test("GET /v1/subscriptions", "/v1/subscriptions", who=asha, strangers=[(bela, None), (nova, None), (uma, None)], hidden=[sub], good=lambda a: [s["id"] for s in a.body["items"]] == [sub] and "rzp_" not in a.raw, wrong=[("mode", None, 422, "/v1/subscriptions?mode=real")])
-test("POST /v1/subscriptions/{id}/cancel", f"/v1/subscriptions/{sub}/cancel", {}, asha, strangers=[(u, 404) for u in (bela, nova, olga, milo)], good=lambda a: a.body["subscription"]["cancel_at_period_end"] is True, wrong=[("unknown", {}, 404, "/v1/subscriptions/sub_no/cancel")])
+test("POST /v1/subscriptions/{id}/cancel", f"/v1/subscriptions/{sub}/cancel", {}, asha, strangers=[(u, 404) for u in (bela, nova, olga, milo)], good=lambda a: a.body["subscription"]["cancel_at_period_end"] is True, wrong=[("unknown", {}, 404, "/v1/subscriptions/sub_no/cancel")], reads_body=False)
 sub2 = call("POST", f"/v1/checkouts/{new_checkout(name='Pro', cents=600, **SUBSCRIPTION)}/pay", {}, asha).body["subscription"]["id"]
 test("GET /v1/apps/{app}/subscriptions", "/v1/apps/shop/subscriptions?status=active", who=SHOP, strangers=not_seller, good=lambda a: {s["id"] for s in a.body["items"]} == {sub, sub2} and "rzp_" not in a.raw and "balance_id" not in a.raw)
 test("POST /v1/apps/{app}/subscriptions/{id}/cancel", f"/v1/apps/shop/subscriptions/{sub}/cancel", {"immediately": True, "reason": "Closed"}, SHOP, strangers=not_seller, good=lambda a: a.body["subscription"]["status"] == "cancelled", wrong=[("unknown", {}, 404, "/v1/apps/shop/subscriptions/sub_no/cancel"), ("reason too long", {"reason": LONG}, 422), ("not yes or no", {"immediately": "yes"}, 422)])
@@ -375,7 +381,7 @@ check("A declined payout returns to the earnings", True, f"{left} cents")
 test("GET /v1/apps/{app}/payouts", "/v1/apps/shop/payouts", who=SHOP, strangers=not_seller, good=lambda a: len(a.body["items"]) == 3 and "details" not in a.body["items"][0])
 
 print("\n--- Webhooks to the seller")
-test("POST /v1/apps/{app}/webhook/test", "/v1/apps/shop/webhook/test", {}, SHOP, strangers=not_seller)
+test("POST /v1/apps/{app}/webhook/test", "/v1/apps/shop/webhook/test", {}, SHOP, strangers=not_seller, reads_body=False)
 nowhere = call("POST", "/v1/apps/rival/webhook/test", {}, RIVAL)
 standin.set(hook_fails=2)
 standin.reset()
@@ -390,7 +396,7 @@ right = [t for t in tries if t["signature"] == "v1=" + hmac.new(SECRET.encode(),
 check("A seller's server that fails twice and then answers gets the same event three times, each signed, and then no more",
       nowhere.code == "no_webhook" and len(tries) == len(right) == 3 and len({t["event"] for t in tries}) == 1 and seen == ["pending 1", "pending 2", "delivered 3", "delivered 3"], f"{seen}, {len(right)} signed")
 delivery = test("GET /v1/apps/{app}/deliveries", "/v1/apps/shop/deliveries?limit=5", who=SHOP, strangers=not_seller, good=lambda a: a.body["items"][0]["type"] == "ping").body["items"][0]["id"]
-test("POST /v1/apps/{app}/deliveries/{id}/replay", f"/v1/apps/shop/deliveries/{delivery}/replay", {}, SHOP, strangers=not_seller, wrong=[("unknown", {}, 404, "/v1/apps/shop/deliveries/dlv_no/replay")])
+test("POST /v1/apps/{app}/deliveries/{id}/replay", f"/v1/apps/shop/deliveries/{delivery}/replay", {}, SHOP, strangers=not_seller, wrong=[("unknown", {}, 404, "/v1/apps/shop/deliveries/dlv_no/replay")], reads_body=False)
 check("Another app can't replay it", call("POST", f"/v1/apps/rival/deliveries/{delivery}/replay", {}, RIVAL).status == 404)
 
 nul = [call("POST", "/v1/apps/shop/products", {"name": "a\0b", "cents": 5}, SHOP).status, call("POST", "/v1/apps/shop/checkouts", {"name": "x", "cents": 5, "metadata": {"a": ["\0"]}}, SHOP).status,
