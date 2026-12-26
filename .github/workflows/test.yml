@@ -82,12 +82,14 @@ jobs:
       - name: Build the programs
         run: cargo build --workspace --locked
 
-      # The first start fills an empty database. The second must accept that database as it is.
+      # The first migrate fills an empty database. The second must accept that database as it is.
       - name: Start the server twice on a real Postgres
         env:
           PAYMENTS_DATABASE_URL: postgres://postgres@127.0.0.1:5432/payments
           PAYMENTS_ENVIRONMENT: development
           PAYMENTS_DELIVERY: local
+          PAYMENTS_BIND: 127.0.0.1:8860
+          PAYMENTS_DRAIN_SECONDS: 0
           # Nothing listens on port 9, so no outside service can be reached. No Razorpay key is set either.
           PAYMENTS_RAZORPAY_URL: http://127.0.0.1:9
           PAYMENTS_FX_URL: http://127.0.0.1:9
@@ -100,7 +102,7 @@ jobs:
           export PAYMENTS_ENCRYPTION_KEY PAYMENTS_APP_SECRET
           api=http://127.0.0.1:8860
 
-          # The server asks Accounts where people sign in before it starts. One file is enough to answer that.
+          # The server asks Accounts where people sign in. One file is enough to answer that.
           accounts="$RUNNER_TEMP/accounts"
           mkdir -p "$accounts/.well-known"
           echo '{"issuer":"https://accounts.example.com","authorization_endpoint":"https://accounts.example.com/authorize","token_endpoint":"http://127.0.0.1:8849/v1/oauth/token","jwks_uri":"http://127.0.0.1:8849/.well-known/jwks.json"}' > "$accounts/.well-known/openid-configuration"
@@ -115,7 +117,8 @@ jobs:
 
           for start in first second; do
             echo "--- $start start"
-            target/debug/payments-api &
+            target/debug/payments-api migrate
+            target/debug/payments-api serve &
             server=$!
             curl -fsS --retry 30 --retry-delay 1 --retry-connrefused "$api/readyz"; echo
 

@@ -486,16 +486,18 @@ async fn payouts(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String
 }
 /// What a payout would be: the amount, what it costs to send, and what arrives. The author sees the cost before they confirm.
 async fn quote_payout(app: &App, app_id: &str, country: &str) -> Result<Value> {
-    let (pending, available, _) = earnings_of(&app.db, app_id, "live").await?;
+    let earned = earnings_of(&app.db, app_id, "live").await?;
+    Ok(payout_terms(earned, country, app.fx(money::payout_cost(country).2).await?))
+}
+fn payout_terms((pending, available, _): (i64, i64, i64), country: &str, rate: f64) -> Value {
     let (cost, method, currency) = money::payout_cost(country);
-    let rate = app.fx(currency).await?;
     let net = (available - cost).max(0);
     let arrives = (net as f64 / 100.0 * rate * money::minor_per_unit(currency)).floor() as i64;
-    Ok(json!({"available_cents":available,"pending_cents":pending,"cost_cents":cost,"method":method,"currency":currency,"fx_rate":rate,
+    json!({"available_cents":available,"pending_cents":pending,"cost_cents":cost,"method":method,"currency":currency,"fx_rate":rate,
         "you_receive_minor":arrives,"you_receive":money::format_minor(arrives, currency),
         "cost_note": if cost == 0 { "A bank transfer in India costs nothing.".to_owned() }
             else { format!("A wire outside India has a bank fee ({}) and a CA certificate ({}), taken out of this payout.", dollars(money::WIRE_FEE_CENTS), dollars(money::CA_CERTIFICATE_CENTS)) },
-        "can_request":available >= money::MIN_PAYOUT_CENTS,"minimum_cents":money::MIN_PAYOUT_CENTS}))
+        "can_request":available >= money::MIN_PAYOUT_CENTS,"minimum_cents":money::MIN_PAYOUT_CENTS})
 }
 async fn payout_quote(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String>, Query(q): Q) -> Result<Json<Value>> {
     caller(&app, &h, &app_id, Some("test")).await?;
@@ -561,6 +563,10 @@ async fn set_payout_details(State(app): State<App>, h: HeaderMap, Path(app_id): 
 async fn request_payout(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String>, Json(body): Json<Value>) -> Result<Json<Value>> {
     let c = caller(&app, &h, &app_id, Some("live")).await?;
     let authors = author_uuids(&app, &app_id).await?;
+    // Today's rate can come from another service, so it is asked for before anything is locked.
+    let stored: Option<String> = sqlx::query_scalar("SELECT payout_country FROM sellers WHERE app_id=$1").bind(&app_id).fetch_one(&app.db).await?;
+    let to = if body.get("legal_name").is_some() { body["country"].as_str().unwrap_or_default().to_ascii_uppercase() } else { stored.unwrap_or_default() };
+    let rate = app.fx(money::payout_cost(&to).2).await?;
     let mut tx = app.db.begin().await?;
     // Only when asking for the first payout do we ask for their details; they are kept for the next one.
     if body.get("legal_name").is_some() {
@@ -579,7 +585,10 @@ async fn request_payout(State(app): State<App>, h: HeaderMap, Path(app_id): Path
             .data(json!({"held_until":changed + 2 * DAY})));
     }
     let country: String = s.get::<Option<String>, _>("payout_country").unwrap_or_default();
-    let quote = quote_payout(&app, &app_id, &country).await?;
+    if country != to {
+        return Err(Error::new(409, "payout_details_changed", "The payout details were changed a moment ago.").hint("Look at them and ask again."));
+    }
+    let quote = payout_terms(earnings_of(&mut *tx, &app_id, "live").await?, &country, rate);
     let (available, cost) = (quote["available_cents"].as_i64().unwrap_or(0), quote["cost_cents"].as_i64().unwrap_or(0));
     if available < money::MIN_PAYOUT_CENTS {
         return Err(Error::new(409, "below_minimum", format!("A payout can be asked for once available earnings reach {}. They are {} now.", dollars(money::MIN_PAYOUT_CENTS), dollars(available)))

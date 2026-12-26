@@ -340,7 +340,7 @@ async fn get_topup(State(app): State<App>, h: HeaderMap, Path(id): Path<String>)
 }
 /// What a buyer is shown never carries what a sale earned the seller or what a top-up cost Team of Silicons.
 fn for_buyer(mut v: Value) -> Value {
-    const PRIVATE: [&str; 12] = ["fee_cents", "fee_bps", "fee_refunded_cents", "fee_returned_cents", "earning_cents", "available_at", "rzp_fee_paise", "rzp_tax_paise", "cost_cents", "fx_loss_cents", "settled_paise", "rzp_customer_id"];
+    const PRIVATE: [&str; 13] = ["charge_key", "fee_cents", "fee_bps", "fee_refunded_cents", "fee_returned_cents", "earning_cents", "available_at", "rzp_fee_paise", "rzp_tax_paise", "cost_cents", "fx_loss_cents", "settled_paise", "rzp_customer_id"];
     match &mut v {
         Value::Object(o) => {
             for key in PRIVATE {
@@ -469,6 +469,10 @@ pub async fn settle(app: &App, topup_id: &str, payment_id: Option<&str>) -> Resu
     }
     let inr = if gateway.is_some() { app.fx("INR").await? } else { 1.0 };
     let mut tx = app.db.begin().await?;
+    // A renewal locks its subscription first and then the balance. The same order here, or the two could wait for each other.
+    if let Some(sub) = t.get::<Option<String>, _>("subscription_id") {
+        sqlx::query("SELECT 1 FROM subscriptions WHERE id=$1 FOR UPDATE").bind(sub).fetch_optional(&mut *tx).await?;
+    }
     let (topup, newly) = ledger::credit_topup(&mut tx, topup_id, gateway.as_ref(), inr).await?;
     let mut out = json!({"topup":topup,"paid":true,"newly_added":newly});
     if newly {
@@ -1063,13 +1067,14 @@ async fn set_gstin(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>
 async fn fund_app(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> Result<Json<Value>> {
     let a = actor(&app, &h).await?;
     let (app_id, amount) = (string(&body, "app_id")?, cents(&body, "cents")?);
+    // A mistyped id would hold the money for an app that isn't there. Asked before the balance is locked.
+    let missing = app.accounts.app_public(app_id).await.is_err_and(|e| e.status() == Some(404));
     let mut tx = app.db.begin().await?;
     let balance = managed(&mut tx, &a, body_mode(&body)?).await?;
     if balance.owner_kind != "org" {
         return Err(Error::new(409, "org_only", "Giving money to a specific app is for orgs."));
     }
-    // A mistyped id would hold the money for an app that isn't there.
-    if app.accounts.app_public(app_id).await.is_err_and(|e| e.status() == Some(404)) {
+    if missing {
         return Err(Error::new(404, "app_not_found", format!("There is no app '{app_id}'. Nothing was given.")));
     }
     if balance.cents < amount {

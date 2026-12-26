@@ -51,7 +51,7 @@ def install(a):
     db=urlsplit(secret['PAYMENTS_DATABASE_URL'])
     if db.scheme!='postgres' or db.hostname!='127.0.0.1' or db.path!='/payments' or db.username!='payments' or not db.password:raise ValueError('Expected dedicated loopback Payments database')
     # Every address is the server's own default (crates/server/src/endpoints.rs).
-    env={**secret,'PAYMENTS_BIND':'127.0.0.1:8860','PAYMENTS_ENVIRONMENT':a.environment,'PAYMENTS_DELIVERY':'live','PAYMENTS_ADMINS':a.admins,'PAYMENTS_LOG':'info','RUST_LOG':'info'}
+    env={**secret,'PAYMENTS_BIND':'127.0.0.1:8860','PAYMENTS_DRAIN_SECONDS':'0','PAYMENTS_ENVIRONMENT':a.environment,'PAYMENTS_DELIVERY':'live','PAYMENTS_ADMINS':a.admins,'PAYMENTS_LOG':'info','RUST_LOG':'info'}
     def quote(value):
         if any(c in value for c in '\r\n\0'):raise ValueError('Invalid environment value')
         return '"'+value.replace('\\','\\\\').replace('"','\\"')+'"'
@@ -90,7 +90,8 @@ User=payments
 Group=payments
 WorkingDirectory=/opt/payments/current
 EnvironmentFile=/etc/payments/api.env
-ExecStart=/opt/payments/current/bin/payments-api
+ExecStartPre=/opt/payments/current/bin/payments-api migrate
+ExecStart=/opt/payments/current/bin/payments-api serve
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=45
@@ -149,7 +150,7 @@ aws s3 cp "$path" s3://{a.bucket}/backups/$stamp.dump --region {a.region} --only
     run('systemctl','restart','payments-api')
     for _ in range(45):
         try:
-            with urlopen('http://127.0.0.1:8860/healthz',timeout=3) as response:
+            with urlopen('http://127.0.0.1:8860/readyz',timeout=3) as response:
                 if response.status==200:break
         except Exception:pass
         time.sleep(2)

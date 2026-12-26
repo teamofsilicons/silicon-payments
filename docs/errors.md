@@ -53,7 +53,10 @@ A request whose body is not JSON, or that lacks `Content-Type: application/json`
 | `origin_required` | 403 | A change came with the browser session cookie but no `Origin` and no `Authorization` header. | Send `Authorization: Bearer ...`. |
 | `internal_error` | 500 | The request could not be completed. | Retry. If it stays, report it: `silicon-payments report`. |
 | `database_error` | 500 | The change could not be saved. Nothing was charged. | Retry with the same key. |
-| `database_unavailable` | 503 | Only from `/healthz` and `/readyz`: the database is not ready. | Wait. |
+| `busy` | 503 | Too much was asked for at once, so nothing was changed. | Retry in a moment with the same key. |
+| `database_unavailable` | 503 | Only from `/readyz`: the database is not ready. | Wait. |
+| `database_not_migrated` | 503 | Only from `/readyz`: the tables are older than the server. | Run `payments-api migrate`. |
+| `stopping` | 503 | Only from `/readyz`: this copy of the server is stopping. Another one answers. | Nothing. |
 | `service_unavailable` | 503 | A connected service could not be reached. | Retry. |
 | `accounts_unavailable` | 503 | Silicon Accounts could not be reached, so nothing was changed. | Retry in a moment with the same key. |
 | `organizations_unavailable` | 503 | Silicon Organizations could not be reached, so nothing was changed. | Retry in a moment with the same key. |

@@ -6,8 +6,7 @@ use axum::{
     http::HeaderValue,
     response::Redirect,
 };
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use silicon_accounts_client::{ProofVerification, types::ProofKind};
+use silicon_accounts_client::{AuthorizeParams, ProofVerification, pkce_pair, types::ProofKind};
 use std::collections::HashMap;
 
 pub const SIGN_IN_SECONDS: i64 = 600;
@@ -208,37 +207,76 @@ pub async fn label(db: impl sqlx::PgExecutor<'_>, uuid: &str) -> String {
         .unwrap_or_else(|| uuid.to_owned())
 }
 
+/// The tokens of a sign-in, refreshed when they are about to end. No database connection is held while Silicon
+/// Accounts answers, and of all copies one refreshes: a refresh token works once, and using it again signs everybody out.
 async fn tokens(app: &App, session_hash: &str) -> Result<Value> {
-    let sign_in = || Error::new(401, "sign_in_required", "Sign in to Silicon Payments.")
-        .hint("In a browser open /auth/start. In the CLI run `silicon-payments login --slt TOKEN`.");
-    let mut tx = app.db.begin().await?;
-    let row = sqlx::query("SELECT tokens,expires_at,revoked FROM sessions WHERE hash=$1 AND accounts=$2 FOR UPDATE")
+    let give_up = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    while tokio::time::Instant::now() < give_up {
+        if let Some(tokens) = fresh_tokens(app, session_hash).await? {
+            return Ok(tokens);
+        }
+        if let Some(lease) = app.lease(&format!("refresh:{session_hash}"), 45).await? {
+            let (mine, session) = (app.clone(), session_hash.to_owned());
+            // On its own task: Accounts has already ended the old token, so a caller that hangs up must not lose the new one.
+            let refreshed = app.life.spawn(async move {
+                let refreshed = refresh(&mine, &session).await;
+                mine.give_back(lease).await;
+                refreshed
+            });
+            if let Err(e) = refreshed.await.unwrap_or_else(|_| Err(internal())) {
+                // The version before this one refreshes without a lease. While both run, it may just have done so.
+                return fresh_tokens(app, session_hash).await?.ok_or(e);
+            }
+            continue;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Err(Error::new(503, "accounts_unavailable", "Silicon Accounts could not be reached, so nothing was changed.")
+        .hint("Retry in a moment with the same Idempotency-Key."))
+}
+/// The saved sign-in: (its tokens as they are saved, opened, when they end).
+async fn saved_tokens(app: &App, session_hash: &str) -> Result<(String, Value, i64)> {
+    let row = sqlx::query("SELECT tokens,expires_at,revoked FROM sessions WHERE hash=$1 AND accounts=$2")
         .bind(session_hash)
         .bind(&app.config.endpoints.accounts_backend)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&app.db)
         .await?
-        .ok_or_else(sign_in)?;
+        .ok_or_else(|| {
+            Error::new(401, "sign_in_required", "Sign in to Silicon Payments.")
+                .hint("In a browser open /auth/start. In the CLI run `silicon-payments login --slt TOKEN`.")
+        })?;
     if row.get::<bool, _>("revoked") {
         return Err(Error::new(401, "session_expired", "This sign-in has ended.").hint("Sign in again."));
     }
-    let mut v = app.unseal(row.get("tokens"))?;
-    let mut expires = row.get::<i64, _>("expires_at");
+    let sealed: String = row.get("tokens");
+    let tokens = app.unseal(&sealed)?;
+    Ok((sealed, tokens, row.get("expires_at")))
+}
+async fn fresh_tokens(app: &App, session_hash: &str) -> Result<Option<Value>> {
+    let (_, tokens, expires) = saved_tokens(app, session_hash).await?;
     // Real time, not the test clock: Accounts decides when a token ends.
-    let real_now = chrono::Utc::now().timestamp();
-    if expires <= real_now + 60 {
-        let refresh = string(&v, "refresh_token")?;
-        let response = app.app().refresh_with_key(refresh, &format!("payments-refresh:{}", hash(refresh))).await?;
-        v = serde_json::to_value(response).map_err(|_| internal())?;
-        expires = expiry(&v);
-        sqlx::query("UPDATE sessions SET tokens=$2,expires_at=$3 WHERE hash=$1")
-            .bind(session_hash)
-            .bind(app.seal(&v)?)
-            .bind(expires)
-            .execute(&mut *tx)
-            .await?;
+    Ok((expires > chrono::Utc::now().timestamp() + 60).then_some(tokens))
+}
+async fn refresh(app: &App, session_hash: &str) -> Result<()> {
+    let (sealed, old, expires) = saved_tokens(app, session_hash).await?;
+    if expires > chrono::Utc::now().timestamp() + 60 {
+        return Ok(());
     }
-    tx.commit().await?;
-    Ok(v)
+    let token = string(&old, "refresh_token")?;
+    // The same key for the same token: after a lost answer, or a copy that died here, Accounts gives the same new tokens again.
+    let response = app.app().refresh_with_key(token, &format!("payments-refresh:{}", hash(token))).await?;
+    let new = serde_json::to_value(response).map_err(|_| internal())?;
+    let (saved, expires) = (app.seal(&new)?, expiry(&new));
+    // Only over the tokens it was made from, never over newer ones.
+    pod::write_down(|| {
+        sqlx::query("UPDATE sessions SET tokens=$2,expires_at=$3 WHERE hash=$1 AND tokens=$4")
+            .bind(session_hash)
+            .bind(&saved)
+            .bind(expires)
+            .bind(&sealed)
+            .execute(&app.db)
+    })
+    .await
 }
 fn expiry(v: &Value) -> i64 {
     v["access_token_expires_at"]
@@ -379,66 +417,91 @@ fn own_page(path: &str) -> bool {
     path.starts_with('/') && !path.starts_with("//") && path.len() <= 2_000 && !path.contains(|c: char| c == '\\' || c.is_control())
 }
 async fn start(State(app): State<App>, Query(q): Query<HashMap<String, String>>) -> Result<Response> {
-    let (state, verifier, token) = (random(), random(), random());
+    let (state, pkce, token) = (random(), pkce_pair(), random());
+    let mut asked = AuthorizeParams::new(APP_ID, format!("{}/auth/callback", app.config.endpoints.pages))
+        .scopes(["profile", "email", "timezone"])
+        .state(&state)
+        .pkce(&pkce);
+    asked.prompt = q.get("prompt").filter(|p| matches!(p.as_str(), "login" | "select_account")).cloned();
+    let url = app.accounts.authorize_url(&asked).await?;
     let return_to = q.get("return_to").filter(|p| own_page(p)).cloned().unwrap_or("/".into());
     sqlx::query("INSERT INTO oauth_flows(state_hash,verifier,session_token,return_to,created_at) VALUES($1,$2,$3,$4,$5)")
         .bind(hash(&state))
-        .bind(app.seal(&json!({"verifier":verifier}))?)
+        .bind(app.seal(&json!({"verifier":pkce.verifier}))?)
         .bind(app.seal(&json!({"token":token}))?)
         .bind(return_to)
         .bind(now())
         .execute(&app.db)
         .await?;
-    let mut url = url::Url::parse(&app.config.accounts_pages.sign_in).map_err(|_| internal())?;
-    url.query_pairs_mut().extend_pairs([
-        ("client_id", APP_ID),
-        ("redirect_uri", &format!("{}/auth/callback", app.config.endpoints.pages)),
-        ("response_type", "code"),
-        ("scope", "profile email timezone"),
-        ("state", state.as_str()),
-        ("code_challenge", &URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))),
-        ("code_challenge_method", "S256"),
-    ]);
-    if let Some(prompt) = q.get("prompt").filter(|p| matches!(p.as_str(), "login" | "select_account")) {
-        url.query_pairs_mut().append_pair("prompt", prompt);
-    }
     let mut r = Redirect::to(url.as_str()).into_response();
     r.headers_mut().insert("set-cookie", set_cookie(&app, "sp_login", &state, SIGN_IN_SECONDS).parse().map_err(|_| internal())?);
     Ok(r)
+}
+/// Makes the session of a sign-in that comes back from Accounts, once, whichever copies the browser reaches.
+/// Answers its token and the page to return to.
+async fn finish_sign_in(app: &App, flow: &str, code: Option<String>) -> Result<(String, String)> {
+    let mut mine = None;
+    for _ in 0..150 {
+        let row = sqlx::query("SELECT verifier,session_token,return_to,finished FROM oauth_flows WHERE state_hash=$1 AND created_at>$2")
+            .bind(flow)
+            .bind(now() - SIGN_IN_SECONDS)
+            .fetch_optional(&app.db)
+            .await?
+            .ok_or_else(|| Error::new(400, "expired_state", "This sign-in expired. Start again."))?;
+        let saved = app.unseal(row.get("session_token"))?;
+        let token = string(&saved, "token")?.to_owned();
+        if row.get::<bool, _>("finished") {
+            if let Some(lease) = mine {
+                app.give_back(lease).await;
+            }
+            return Ok((token, row.get("return_to")));
+        }
+        let code = code.as_deref().ok_or_else(|| Error::new(400, "sign_in_cancelled", "Sign-in was cancelled. Please try again."))?;
+        if mine.is_none() {
+            // The browser may ask twice, and reach two copies. One finishes it, the other waits for that. No connection is held.
+            mine = app.lease(&format!("sign-in:{flow}"), 45).await?;
+            if mine.is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            continue;
+        }
+        let verifier = app.unseal(row.get("verifier"))?;
+        let made = async {
+            let response = app
+                .app()
+                .exchange_code_with_key(
+                    code,
+                    &format!("{}/auth/callback", app.config.endpoints.pages),
+                    Some(string(&verifier, "verifier")?),
+                    &format!("payments-code:{}", hash(code)),
+                )
+                .await?;
+            store_session(app, &token, &serde_json::to_value(response).map_err(|_| internal())?).await?;
+            sqlx::query("UPDATE oauth_flows SET finished=true WHERE state_hash=$1").bind(flow).execute(&app.db).await?;
+            Ok(())
+        }
+        .await;
+        if let Err(e) = made {
+            if let Some(lease) = mine {
+                app.give_back(lease).await;
+            }
+            return Err(e);
+        }
+    }
+    Err(Error::new(503, "accounts_unavailable", "Silicon Accounts could not be reached, so nothing was changed.").hint("Restart sign-in."))
 }
 async fn callback(State(app): State<App>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Result<Response> {
     let state = q.get("state").ok_or_else(|| Error::new(400, "invalid_state", "Restart sign-in."))?;
     if cookie(&h, "sp_login").as_deref() != Some(state) {
         return Err(Error::new(400, "invalid_state", "This sign-in belongs to another browser. Restart sign-in."));
     }
-    let mut tx = app.db.begin().await?;
-    let row = sqlx::query("SELECT * FROM oauth_flows WHERE state_hash=$1 AND created_at>$2 FOR UPDATE")
-        .bind(hash(state))
-        .bind(now() - SIGN_IN_SECONDS)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| Error::new(400, "expired_state", "This sign-in expired. Start again."))?;
-    let saved = app.unseal(row.get("session_token"))?;
-    let token = string(&saved, "token")?;
-    if !row.get::<bool, _>("finished") {
-        let code = q.get("code").ok_or_else(|| Error::new(400, "sign_in_cancelled", "Sign-in was cancelled. Please try again."))?;
-        let verifier = app.unseal(row.get("verifier"))?;
-        let response = app
-            .app()
-            .exchange_code_with_key(
-                code,
-                &format!("{}/auth/callback", app.config.endpoints.pages),
-                Some(string(&verifier, "verifier")?),
-                &format!("payments-code:{}", hash(code)),
-            )
-            .await?;
-        store_session(&app, token, &serde_json::to_value(response).map_err(|_| internal())?).await?;
-        sqlx::query("UPDATE oauth_flows SET finished=true WHERE state_hash=$1").bind(hash(state)).execute(&mut *tx).await?;
-    }
-    tx.commit().await?;
+    let (mine, code, flow) = (app.clone(), q.get("code").cloned(), hash(state));
+    // On its own task: the code works once, so a browser that hangs up must not lose what it was exchanged for.
+    let (token, return_to) = app.life.spawn(async move { finish_sign_in(&mine, &flow, code).await }).await.unwrap_or_else(|_| Err(internal()))?;
+    let token = token.as_str();
     // The account that was signed in until now stays on this browser, to switch back to.
     let kept = others(&app, cookie(&h, COOKIE).into_iter().chain(remembered(&h)).collect(), token).await?;
-    let mut r = Redirect::to(row.get::<String, _>("return_to").as_str()).into_response();
+    let mut r = Redirect::to(&return_to).into_response();
     set_accounts(&app, &mut r, token, kept.iter().map(|(t, _)| t.as_str()))?;
     Ok(r)
 }

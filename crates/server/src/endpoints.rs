@@ -3,12 +3,12 @@
 //! Servers talk to servers: every call goes to `backend.<app>`. The other addresses are pages, only for people to open.
 //! Each one can be set when the server starts, so one build works for any company that runs its own.
 use serde_json::Value;
-use silicon_accounts_client::AccountsClient;
 use url::Url;
 
 const PAYMENTS_BACKEND: &str = "https://backend.payments.teamofsilicons.com";
 const PAYMENTS: &str = "https://payments.teamofsilicons.com";
 const ACCOUNTS_BACKEND: &str = "https://backend.accounts.teamofsilicons.com";
+/// Only to recognise what was saved before Accounts had a backend address. Where people sign in, Accounts says itself.
 const ACCOUNTS: &str = "https://accounts.teamofsilicons.com";
 const ORGANIZATIONS_BACKEND: &str = "https://backend.organizations.teamofsilicons.com";
 const APPS_BACKEND: &str = "https://backend.apps.teamofsilicons.com";
@@ -30,9 +30,11 @@ pub struct Endpoints {
 }
 impl Endpoints {
     pub fn read(var: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
+        // Two copies on a test network reach their stand-ins by name, without certificates. Never outside development.
+        let development = var("PAYMENTS_ENVIRONMENT").as_deref() == Some("development");
         let read = |name: &str, default: &str| -> anyhow::Result<String> {
             match var(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
-                Some(value) => address(&value).map_err(|why| anyhow::anyhow!("{name} {why}")),
+                Some(value) => address(&value, development).map_err(|why| anyhow::anyhow!("{name} {why}")),
                 None => Ok(default.to_owned()),
             }
         };
@@ -48,32 +50,6 @@ impl Endpoints {
             developers: read("SILICON_DEVELOPERS_URL", beside(DEVELOPERS))?,
             accounts_backend,
         })
-    }
-}
-
-/// The pages of Silicon Accounts, for people only.
-pub struct AccountsPages {
-    /// Where a browser goes to sign in.
-    pub sign_in: String,
-    /// The site itself, for links.
-    pub site: String,
-}
-impl AccountsPages {
-    /// Ours are known. Any other Accounts names its own in `/.well-known/openid-configuration`.
-    pub async fn of(accounts: &AccountsClient, backend: &str) -> anyhow::Result<Self> {
-        if backend == ACCOUNTS_BACKEND {
-            return Ok(Self { sign_in: format!("{ACCOUNTS}/authorize"), site: ACCOUNTS.into() });
-        }
-        let unusable = |why: String| anyhow::anyhow!("SILICON_ACCOUNTS_BACKEND_URL: {backend} did not say where people sign in: {why}");
-        let discovery = accounts.oidc_discovery().await.map_err(|e| unusable(e.to_string()))?;
-        Self::at(&discovery.authorization_endpoint).map_err(unusable)
-    }
-    fn at(sign_in: &str) -> Result<Self, String> {
-        let url = Url::parse(sign_in).map_err(|_| "its authorization_endpoint is not a URL".to_owned())?;
-        if !private(&url) {
-            return Err("its authorization_endpoint is not https".into());
-        }
-        Ok(Self { sign_in: sign_in.to_owned(), site: url.origin().ascii_serialization() })
     }
 }
 
@@ -93,9 +69,9 @@ fn private(url: &Url) -> bool {
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     url.scheme() == "https" && url.host_str().is_some() || url.scheme() == "http" && local
 }
-fn address(value: &str) -> Result<String, String> {
+fn address(value: &str, development: bool) -> Result<String, String> {
     let url = Url::parse(value).map_err(|_| "is not a URL.".to_owned())?;
-    if !private(&url) {
+    if !private(&url) && !(development && url.scheme() == "http") {
         return Err("must start with https://. Plain http is only accepted for localhost.".into());
     }
     if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
@@ -139,6 +115,14 @@ mod tests {
         }
     }
     #[test]
+    fn plain_http_between_test_copies_only_in_development() {
+        let accounts = ("SILICON_ACCOUNTS_BACKEND_URL", "http://standin:9000");
+        assert!(with(&[accounts, ("PAYMENTS_ENVIRONMENT", "development")]).is_ok());
+        for other in ["production", "staging", "", "Development"] {
+            assert!(with(&[accounts, ("PAYMENTS_ENVIRONMENT", other)]).is_err(), "{other}");
+        }
+    }
+    #[test]
     fn a_saved_photo_is_read_at_todays_address() {
         use serde_json::json;
         let old = json!({"id":"c:asha","pfp_url":"https://accounts.teamofsilicons.com/v1/photos/a.png","holder_pfp":"https://accounts.teamofsilicons.com/v1/photos/b.png"});
@@ -146,12 +130,5 @@ mod tests {
         for same in [json!({"pfp_url":"https://accounts.teamofsilicons.com.evil.example/v1/photos/a.png"}), json!({"pfp_url":"https://backend.accounts.teamofsilicons.com/v1/photos/a.png"}), json!({"pfp_url":null}), json!({"pfp_url":""})] {
             assert_eq!(photos(same.clone())["pfp_url"], same["pfp_url"]);
         }
-    }
-    #[test]
-    fn another_accounts_names_its_own_pages() {
-        let pages = AccountsPages::at("https://accounts.acme.example/authorize").unwrap();
-        assert_eq!((pages.sign_in.as_str(), pages.site.as_str()), ("https://accounts.acme.example/authorize", "https://accounts.acme.example"));
-        assert!(AccountsPages::at("http://accounts.acme.example/authorize").is_err());
-        assert!(AccountsPages::at("").is_err());
     }
 }

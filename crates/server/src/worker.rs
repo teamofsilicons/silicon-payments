@@ -1,5 +1,9 @@
 //! What happens on its own: renewals and their reminders, monthly budgets, auto top-ups, requests that close,
 //! webhooks, notifications, and the daily check that our records match Razorpay's.
+//!
+//! Every copy of the server runs this. One lock lets one copy do a pass at a time, but that only saves work: a copy
+//! that loses its database connection loses the lock and goes on. So each step here is safe when two copies do it at
+//! once, and every step that takes money or sends something claims it in the database first.
 use super::*;
 use crate::ledger::{self, Buyer, Entry, Sale, Source};
 use crate::notify::{owners, tell, webhook};
@@ -7,17 +11,32 @@ use silicon_accounts_client::types::IssueAppVerification;
 
 pub async fn run(app: App) {
     if app.config.delivery == "live" {
-        register_ting_types(&app).await;
+        // The same names and texts from every copy, so it does not matter how often it is done.
+        tokio::select! { _ = register_ting_types(&app) => {}, _ = app.life.stopped() => {} }
     }
-    loop {
-        if let Err(e) = tick(&app).await {
+    while !app.life.stopping() {
+        let running = app.life.running();
+        if let Err(e) = alone(&app).await {
             tracing::warn!(code=%e.code, message=%e.message, "Worker pass failed; it runs again shortly");
         }
-        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        drop(running);
+        tokio::select! { _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}, _ = app.life.stopped() => {} }
     }
 }
+/// "payments" on a phone's keys: the lock of a pass.
+const PASS: i64 = 72_963_687;
+/// A pass, unless another copy is in the middle of one.
+async fn alone(app: &App) -> Result<()> {
+    // The lock ends with this transaction, however that ends.
+    let mut lock = app.db.begin().await?;
+    if sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_xact_lock($1)").bind(PASS).fetch_one(&mut *lock).await? {
+        tick(app).await?;
+    }
+    Ok(())
+}
 
-/// One pass over everything that is due. Each step is safe to run again.
+/// One pass over everything that is due. Each step is safe to run again, and to run in two copies at once. When this copy
+/// is stopping, what was begun is finished and nothing new begins.
 pub async fn tick(app: &App) -> Result<Value> {
     let mut done = serde_json::Map::new();
     let mut count = |name: &str, n: u64| {
@@ -25,6 +44,7 @@ pub async fn tick(app: &App) -> Result<Value> {
     };
     count("checkouts_expired", sqlx::query("UPDATE checkouts SET status='expired' WHERE status='open' AND expires_at<$1").bind(now()).execute(&app.db).await?.rows_affected());
     count("sign_ins_forgotten", sqlx::query("DELETE FROM oauth_flows WHERE created_at<$1").bind(now() - DAY).execute(&app.db).await?.rows_affected());
+    sqlx::query("DELETE FROM leases WHERE until<extract(epoch FROM clock_timestamp())::bigint-$1").bind(DAY).execute(&app.db).await?;
     count("requests_closed", close_requests(app).await?);
     count("budgets_filled", fill_budgets(app).await?);
     count("renewal_reminders", remind_renewals(app).await?);
@@ -36,12 +56,25 @@ pub async fn tick(app: &App) -> Result<Value> {
     count("notifications_sent", deliver_outbox(app).await?);
     // Every day, check that our records match Razorpay's.
     let yesterday = money::day_of(chrono::Utc::now().timestamp() - DAY);
-    let checked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM reconciliations WHERE day=$1)").bind(&yesterday).fetch_one(&app.db).await?;
-    if !checked && !app.config.rzp_key_id.is_empty() {
-        reconcile(app, &yesterday).await?;
-        count("reconciled", 1);
+    if !app.config.rzp_key_id.is_empty() && !checked(app, &yesterday).await? && !app.life.stopping()
+        && let Some(lease) = app.lease(&format!("reconcile:{yesterday}"), 3_600).await?
+    {
+        // Looked at again with the lease in hand: another copy may have finished it just before.
+        let result = if checked(app, &yesterday).await? {
+            Ok(false)
+        } else {
+            // It only reads, and adds what `settle` can add any number of times, so a copy that stops can leave it to another.
+            tokio::select! { done = reconcile(app, &yesterday) => done.map(|_| true), _ = app.life.stopped() => Ok(false) }
+        };
+        app.give_back(lease).await;
+        if result? {
+            count("reconciled", 1);
+        }
     }
     Ok(Value::Object(done))
+}
+async fn checked(app: &App, day: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM reconciliations WHERE day=$1)").bind(day).fetch_one(&app.db).await?)
 }
 
 /// A request that isn't answered in 2 weeks closes.
@@ -58,7 +91,11 @@ async fn close_requests(app: &App) -> Result<u64> {
 async fn fill_budgets(app: &App) -> Result<u64> {
     let due: Vec<(String, String)> = sqlx::query_as("SELECT balance_id,holder FROM budgets WHERE cadence='monthly' AND status<>'removed' AND period<>$1 LIMIT 500")
         .bind(money::month_of(now())).fetch_all(&app.db).await?;
+    // With the balance locked, `budget` looks at the month again, so a second copy finds it already filled.
     for (balance_id, holder) in &due {
+        if app.life.stopping() {
+            break;
+        }
         let mut tx = app.db.begin().await?;
         let mut balance = ledger::balance_by_id(&mut tx, balance_id).await?;
         ledger::budget(&mut tx, &mut balance, holder).await?;
@@ -74,8 +111,14 @@ async fn remind_renewals(app: &App) -> Result<u64> {
         "SELECT id FROM subscriptions WHERE status='active' AND app_id NOT LIKE 'demo:%' AND NOT cancel_at_period_end AND period_end>$1 AND period_end<=$2 AND reminded_for IS DISTINCT FROM period_end LIMIT 500")
         .bind(now()).bind(now() + DAY).fetch_all(&app.db).await?;
     for id in &due {
+        if app.life.stopping() {
+            break;
+        }
         let mut tx = app.db.begin().await?;
-        let s = sqlx::query("SELECT name,cents,subscriber,via_budget,balance_id,period_end,app_id,rzp_token_id FROM subscriptions WHERE id=$1 FOR UPDATE").bind(id).fetch_one(&mut *tx).await?;
+        // Asked again with the row locked: another copy may have told them, or the subscription changed.
+        let Some(s) = sqlx::query("SELECT name,cents,subscriber,via_budget,balance_id,period_end,app_id,rzp_token_id FROM subscriptions \
+            WHERE id=$1 AND status='active' AND NOT cancel_at_period_end AND period_end>$2 AND period_end<=$3 AND reminded_for IS DISTINCT FROM period_end FOR UPDATE")
+            .bind(id).bind(now()).bind(now() + DAY).fetch_optional(&mut *tx).await? else { continue };
         let (name, cents, subscriber): (String, i64, String) = (s.get("name"), s.get("cents"), s.get("subscriber"));
         let mut balance = ledger::balance_by_id(&mut tx, s.get("balance_id")).await?;
         let who = auth::label(&mut *tx, &subscriber).await;
@@ -111,6 +154,9 @@ async fn renew_due(app: &App) -> Result<u64> {
     let due: Vec<String> = sqlx::query_scalar("SELECT id FROM subscriptions WHERE status IN ('active','past_due') AND period_end<=$1 ORDER BY mode,period_end LIMIT 200")
         .bind(now()).fetch_all(&app.db).await?;
     for id in &due {
+        if app.life.stopping() {
+            break;
+        }
         let mut tx = app.db.begin().await?;
         let outcome = renew(&mut tx, id).await?;
         tx.commit().await?;
@@ -119,7 +165,11 @@ async fn renew_due(app: &App) -> Result<u64> {
             // only the missing amount is taken, and never more than the subscription's price.
             if let Err(e) = charge_approval(app, id, outcome["short_cents"].as_i64().unwrap_or(0)).await {
                 let mut tx = app.db.begin().await?;
-                past_due(&mut tx, id, &format!("The card or UPI approved for it could not be charged: {}", e.message)).await?;
+                // Another copy, or Razorpay's own message to one, may have renewed it since.
+                let due: Option<bool> = sqlx::query_scalar("SELECT status<>'cancelled' AND period_end<=$2 FROM subscriptions WHERE id=$1 FOR UPDATE").bind(id).bind(now()).fetch_optional(&mut *tx).await?;
+                if due == Some(true) {
+                    past_due(&mut tx, id, &format!("The card or UPI approved for it could not be charged: {}", e.message)).await?;
+                }
                 tx.commit().await?;
             }
         }
@@ -216,20 +266,25 @@ async fn past_due(tx: &mut Tx<'_>, id: &str, why: &str) -> Result<Value> {
     webhook(tx, s.get("app_id"), s.get("mode"), "subscription.past_due", subscription).await?;
     Ok(json!({"status":"past_due"}))
 }
+/// What became of the charge of this renewal, if it was asked: `Ok` while it is waited for. Banks warn the customer
+/// first, so Razorpay takes the money 25 to 36 hours after it is asked, and allows one debit per cycle: a charge that
+/// was asked is waited for, up to 3 days, and never asked again.
+async fn asked(db: impl sqlx::PgExecutor<'_>, sub: &str, period_end: i64) -> Result<Option<Result<()>>> {
+    let asked: Option<(String, i64, Option<String>)> = sqlx::query_as("SELECT status,created_at,failure FROM topups WHERE subscription_id=$1 AND purpose='renewal' AND created_at>=$2 ORDER BY created_at DESC LIMIT 1")
+        .bind(sub).bind(period_end).fetch_optional(db).await?;
+    Ok(asked.map(|(status, at, failure)| match status.as_str() {
+        "created" if now() - at < 3 * DAY => Ok(()),
+        "created" => Err(Error::new(402, "charge_not_confirmed", "Razorpay did not confirm the charge within 3 days.")),
+        "failed" => Err(Error::new(402, "charge_failed", failure.unwrap_or_else(|| "The payment failed.".into()))),
+        _ => Err(Error::new(402, "already_charged", "It was already charged once for this renewal, and the balance is still short.")),
+    }))
+}
 async fn charge_approval(app: &App, sub: &str, short: i64) -> Result<()> {
     let s = sqlx::query("SELECT s.name,s.subscriber,s.balance_id,s.rzp_customer_id,s.rzp_token_id,s.mandate_currency,s.mandate_max_minor,s.period_end,b.country,i.email FROM subscriptions s \
         JOIN balances b ON b.id=s.balance_id LEFT JOIN identities i ON i.uuid=s.subscriber WHERE s.id=$1").bind(sub).fetch_one(&app.db).await?;
-    // One charge per renewal. Banks warn the customer first, so Razorpay takes the money 25 to 36 hours after it is
-    // asked, and allows one debit per cycle: a charge that was asked is waited for, up to 3 days, and never asked again.
-    let asked: Option<(String, i64, Option<String>)> = sqlx::query_as("SELECT status,created_at,failure FROM topups WHERE subscription_id=$1 AND purpose='renewal' AND created_at>=$2 ORDER BY created_at DESC LIMIT 1")
-        .bind(sub).bind(s.get::<i64, _>("period_end")).fetch_optional(&app.db).await?;
-    if let Some((status, at, failure)) = asked {
-        return match status.as_str() {
-            "created" if now() - at < 3 * DAY => Ok(()),
-            "created" => Err(Error::new(402, "charge_not_confirmed", "Razorpay did not confirm the charge within 3 days.")),
-            "failed" => Err(Error::new(402, "charge_failed", failure.unwrap_or_else(|| "The payment failed.".into()))),
-            _ => Err(Error::new(402, "already_charged", "It was already charged once for this renewal, and the balance is still short.")),
-        };
+    let period_end: i64 = s.get("period_end");
+    if let Some(answer) = asked(&app.db, sub, period_end).await? {
+        return answer;
     }
     let currency: String = s.get::<Option<String>, _>("mandate_currency").unwrap_or_else(|| "INR".into());
     let country: String = s.get::<Option<String>, _>("country").unwrap_or_else(|| "IN".into());
@@ -242,11 +297,32 @@ async fn charge_approval(app: &App, sub: &str, short: i64) -> Result<()> {
     if currency == "INR" && minor > money::INDIA_MANDATE_LIMIT_PAISE {
         return Err(Error::new(402, "needs_bank_approval", "By Indian bank rules a renewal above 15,000 rupees has to be approved by the Carbon each time."));
     }
-    let id = new_id("top");
-    sqlx::query("INSERT INTO topups(id,balance_id,mode,actor,cents,currency,paid_minor,tax_minor,fx_rate,country,purpose,subscription_id,status,created_at) VALUES($1,$2,'live',$3,$4,$5,$6,$7,$8,$9,'renewal',$10,'created',$11)")
-        .bind(&id).bind(s.get::<String, _>("balance_id")).bind(s.get::<String, _>("subscriber")).bind(cents).bind(&currency).bind(minor).bind(tax).bind(rate).bind(&country).bind(sub).bind(now())
-        .execute(&app.db).await?;
-    let order = app.rzp_order(minor, &currency, &id, json!({"notes":{"topup_id":id,"purpose":"renewal","subscription_id":sub}})).await?;
+    // One charge per renewal, whatever happens. Looking whether it was asked and writing down that it is are one step
+    // with the subscription locked, done before Razorpay hears anything. `charge_key` is unique on top of that. So a row
+    // that was saved is never charged a second time, also when the copy that saved it dies right here.
+    let (id, charge_key) = (new_id("top"), format!("renewal:{sub}:{period_end}"));
+    let mut tx = app.db.begin().await?;
+    let still = sqlx::query("SELECT 1 FROM subscriptions WHERE id=$1 AND status='active' AND period_end=$2 AND rzp_token_id IS NOT DISTINCT FROM $3 FOR UPDATE")
+        .bind(sub).bind(period_end).bind(s.get::<Option<String>, _>("rzp_token_id")).fetch_optional(&mut *tx).await?;
+    if still.is_none() {
+        // Renewed, cancelled or changed since we looked: nothing is charged, and the next pass sees what is true then.
+        return Ok(());
+    }
+    if let Some(answer) = asked(&mut *tx, sub, period_end).await? {
+        return answer;
+    }
+    let mine = sqlx::query("INSERT INTO topups(id,balance_id,mode,actor,cents,currency,paid_minor,tax_minor,fx_rate,country,purpose,subscription_id,status,created_at,charge_key) VALUES($1,$2,'live',$3,$4,$5,$6,$7,$8,$9,'renewal',$10,'created',$11,$12) \
+        ON CONFLICT(charge_key) DO NOTHING")
+        .bind(&id).bind(s.get::<String, _>("balance_id")).bind(s.get::<String, _>("subscriber")).bind(cents).bind(&currency).bind(minor).bind(tax).bind(rate).bind(&country).bind(sub).bind(now()).bind(&charge_key)
+        .execute(&mut *tx).await?;
+    if mine.rows_affected() == 0 {
+        return Ok(());
+    }
+    tx.commit().await?;
+    let Some(order) = app.rzp_order_once(minor, &currency, &charge_key, json!({"topup_id":id,"purpose":"renewal","subscription_id":sub})).await? else {
+        // Already asked: waited for like any charge without a clear answer.
+        return Ok(());
+    };
     let order_id = string(&order, "id")?;
     sqlx::query("UPDATE topups SET rzp_order_id=$2 WHERE id=$1").bind(&id).bind(order_id).execute(&app.db).await?;
     let charged = match app.rzp_recurring(order_id, minor, &currency, s.get::<Option<String>, _>("rzp_customer_id").as_deref().unwrap_or_default(),
@@ -270,18 +346,25 @@ async fn auto_topups(app: &App) -> Result<u64> {
     let remind: Vec<(String, i64, i64)> = sqlx::query_as("SELECT a.balance_id,a.cents,a.next_at FROM auto_topups a JOIN balances b ON b.id=a.balance_id WHERE a.status='active' AND NOT b.frozen AND a.next_at>$1 AND a.next_at<=$2 AND a.reminded_for IS DISTINCT FROM a.next_at")
         .bind(now()).bind(now() + DAY).fetch_all(&app.db).await?;
     for (balance_id, cents, next_at) in &remind {
+        if app.life.stopping() {
+            break;
+        }
         let mut tx = app.db.begin().await?;
         let balance = ledger::balance_by_id(&mut tx, balance_id).await?;
         let to = owners(&mut tx, &balance.owner_kind, &balance.owner_id).await?;
         tell(&mut tx, &to, "live", "autoTopupTomorrow", &format!("{balance_id}:{next_at}"), &format!("Tomorrow your auto top-up adds {} to your Silicon Balance.", dollars(*cents)), json!({"cents":cents})).await?;
-        sqlx::query("UPDATE auto_topups SET reminded_for=next_at WHERE balance_id=$1").bind(balance_id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE auto_topups SET reminded_for=$2 WHERE balance_id=$1 AND next_at=$2").bind(balance_id).bind(next_at).execute(&mut *tx).await?;
         tx.commit().await?;
     }
     let due = sqlx::query("SELECT a.balance_id,a.cents,a.currency,a.country,a.rzp_customer_id,a.rzp_token_id,a.max_minor,a.next_at,b.owner_id,b.frozen,i.email FROM auto_topups a \
         JOIN balances b ON b.id=a.balance_id LEFT JOIN identities i ON i.uuid=b.owner_id WHERE a.status='active' AND a.next_at<=$1 LIMIT 100").bind(now()).fetch_all(&app.db).await?;
     for a in &due {
-        let balance_id: String = a.get("balance_id");
+        if app.life.stopping() {
+            break;
+        }
+        let (balance_id, was_due): (String, i64) = (a.get("balance_id"), a.get("next_at"));
         // Move the date first, so a failed charge is not tried again every pass. If it was changed or stopped meanwhile, nothing is charged.
+        // Of two copies one moves it: the other then finds another date and charges nothing.
         let still = sqlx::query("UPDATE auto_topups SET next_at=$2 WHERE balance_id=$1 AND status='active' AND next_at=$3 AND cents=$4")
             .bind(&balance_id).bind(money::period_end(a.get("next_at"), "month")).bind(a.get::<i64, _>("next_at")).bind(a.get::<i64, _>("cents")).execute(&app.db).await?;
         // No money is taken for a frozen balance: its owner could not spend it.
@@ -299,11 +382,16 @@ async fn auto_topups(app: &App) -> Result<u64> {
             if currency == "INR" && minor > money::INDIA_MANDATE_LIMIT_PAISE {
                 return Err(Error::new(402, "needs_bank_approval", "By Indian bank rules a charge above 15,000 rupees has to be approved by you each time, so it can't be automatic."));
             }
-            let id = new_id("top");
-            sqlx::query("INSERT INTO topups(id,balance_id,mode,actor,cents,currency,paid_minor,tax_minor,fx_rate,country,purpose,status,created_at) VALUES($1,$2,'live',$3,$4,$5,$6,$7,$8,$9,'auto_topup','created',$10)")
-                .bind(&id).bind(&balance_id).bind(a.get::<String, _>("owner_id")).bind(a.get::<i64, _>("cents")).bind(&currency).bind(minor).bind(tax).bind(rate).bind(&country).bind(now())
+            // As for a renewal: written down with a unique key before Razorpay hears anything.
+            let (id, charge_key) = (new_id("top"), format!("auto:{balance_id}:{was_due}"));
+            let mine = sqlx::query("INSERT INTO topups(id,balance_id,mode,actor,cents,currency,paid_minor,tax_minor,fx_rate,country,purpose,status,created_at,charge_key) VALUES($1,$2,'live',$3,$4,$5,$6,$7,$8,$9,'auto_topup','created',$10,$11) \
+                ON CONFLICT(charge_key) DO NOTHING")
+                .bind(&id).bind(&balance_id).bind(a.get::<String, _>("owner_id")).bind(a.get::<i64, _>("cents")).bind(&currency).bind(minor).bind(tax).bind(rate).bind(&country).bind(now()).bind(&charge_key)
                 .execute(&app.db).await?;
-            let order = app.rzp_order(minor, &currency, &id, json!({"notes":{"topup_id":id,"purpose":"auto_topup"}})).await?;
+            if mine.rows_affected() == 0 {
+                return Ok(());
+            }
+            let Some(order) = app.rzp_order_once(minor, &currency, &charge_key, json!({"topup_id":id,"purpose":"auto_topup"})).await? else { return Ok(()) };
             let order_id = string(&order, "id")?;
             sqlx::query("UPDATE topups SET rzp_order_id=$2 WHERE id=$1").bind(&id).bind(order_id).execute(&app.db).await?;
             let charged = match app.rzp_recurring(order_id, minor, &currency, a.get::<Option<String>, _>("rzp_customer_id").as_deref().unwrap_or_default(),
@@ -336,7 +424,11 @@ async fn recover_topups(app: &App) -> Result<u64> {
         AND (created_at>$2 OR (purpose IN ('renewal','auto_topup') AND created_at>$3)) ORDER BY random() LIMIT 20")
         .bind(real - 120).bind(real - DAY).bind(real - 3 * DAY).fetch_all(&app.db).await?;
     let mut recovered = 0;
+    // `settle` adds the money of a top-up once, however many copies ask for it at once.
     for id in &waiting {
+        if app.life.stopping() {
+            break;
+        }
         if api::settle(app, id, None).await.is_ok_and(|v| v["newly_added"] == true) {
             recovered += 1;
         }
@@ -347,33 +439,50 @@ async fn recover_topups(app: &App) -> Result<u64> {
 /// An approval ended here (a cancelled subscription, auto top-up turned off or approved again) is ended at Razorpay too.
 /// Tried again every hour for 3 days, then given up: we never charge it either way, since we forgot the token.
 async fn revoke_approvals(app: &App) -> Result<u64> {
-    let due: Vec<(String, String, i64)> = sqlx::query_as("SELECT token_id,customer_id,created_at FROM rzp_revocations WHERE next_at<=$1 LIMIT 20").bind(now()).fetch_all(&app.db).await?;
-    let mut ended = 0;
-    for (token, customer, created_at) in &due {
-        match app.rzp_delete_token(customer, token).await {
+    let (started, mut ended) = (now(), 0);
+    for _ in 0..20 {
+        if app.life.stopping() {
+            break;
+        }
+        // Taken by moving its time ahead: another copy passes over it, and gets it back if this one dies.
+        let mine: Option<(String, String, i64)> = sqlx::query_as("WITH mine AS (SELECT token_id FROM rzp_revocations WHERE next_at<=$1 ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED) \
+            UPDATE rzp_revocations r SET next_at=$2 FROM mine WHERE r.token_id=mine.token_id RETURNING r.token_id,r.customer_id,r.created_at")
+            .bind(started).bind(now() + CLAIM).fetch_optional(&app.db).await?;
+        let Some((token, customer, created_at)) = mine else { break };
+        match app.rzp_delete_token(&customer, &token).await {
             Ok(_) => ended += 1,
             Err(e) if now() - created_at < 3 * DAY => {
                 tracing::warn!(code=%e.code, message=%e.message, "An approval could not be ended at Razorpay; it is tried again in an hour");
-                sqlx::query("UPDATE rzp_revocations SET next_at=$2 WHERE token_id=$1").bind(token).bind(now() + 3_600).execute(&app.db).await?;
+                sqlx::query("UPDATE rzp_revocations SET next_at=$2 WHERE token_id=$1").bind(&token).bind(now() + 3_600).execute(&app.db).await?;
                 continue;
             }
-            Err(e) => tracing::error!(code=%e.code, message=%e.message, token=%token, "An approval was never ended at Razorpay; end it by hand"),
+            Err(e) => tracing::error!(code=%e.code, message=%e.message, customer=%customer, "An approval of this Razorpay customer was never ended at Razorpay; end it by hand"),
         }
-        sqlx::query("DELETE FROM rzp_revocations WHERE token_id=$1").bind(token).execute(&app.db).await?;
+        sqlx::query("DELETE FROM rzp_revocations WHERE token_id=$1").bind(&token).execute(&app.db).await?;
     }
     Ok(ended)
 }
 
+/// What is sent is claimed first, by moving its `next_at` this many seconds ahead. Longer than one try can take, so
+/// nobody else tries meanwhile. A copy that dies gives it back when they are over: then, and only then, something may be
+/// sent twice (sellers see the same event id, Silicon Ting knows the key, an email has neither).
+const CLAIM: i64 = 120;
 /// Retries after 10s, 30s, 1m, 5m, 15m, 30m, then hourly until 72 hours: the Silicon Accounts schedule.
 fn retry_delay(attempts: i32) -> i64 {
     [10, 30, 60, 300, 900, 1_800].get(attempts as usize - 1).copied().unwrap_or(3_600)
 }
 async fn deliver_webhooks(app: &App) -> Result<u64> {
-    let due = sqlx::query("SELECT d.id,d.event_id,d.type,d.body,d.attempts,d.created_at,w.url,w.secret FROM deliveries d JOIN webhooks w ON w.app_id=d.app_id AND w.mode=d.mode \
-        WHERE d.status='pending' AND d.next_at<=$1 ORDER BY d.next_at,d.seq LIMIT 50").bind(now()).fetch_all(&app.db).await?;
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none()).build()?;
-    let mut sent = 0;
-    for d in &due {
+    let (started, mut sent) = (now(), 0);
+    for _ in 0..50 {
+        if app.life.stopping() {
+            break;
+        }
+        let mine = sqlx::query("WITH mine AS (SELECT d.id,w.url,w.secret FROM deliveries d JOIN webhooks w ON w.app_id=d.app_id AND w.mode=d.mode \
+                WHERE d.status='pending' AND d.next_at<=$1 ORDER BY d.next_at,d.seq LIMIT 1 FOR UPDATE OF d SKIP LOCKED) \
+            UPDATE deliveries d SET next_at=$2 FROM mine WHERE d.id=mine.id RETURNING d.id,d.event_id,d.type,d.body,d.attempts,d.created_at,mine.url,mine.secret")
+            .bind(started).bind(now() + CLAIM).fetch_optional(&app.db).await?;
+        let Some(d) = mine else { break };
         let (id, body): (String, String) = (d.get("id"), d.get("body"));
         let secret = app.unseal(d.get("secret"))?;
         let at = chrono::Utc::now().timestamp();
@@ -392,7 +501,7 @@ async fn deliver_webhooks(app: &App) -> Result<u64> {
             Err(e) => (None, Some(e.to_string())),
         };
         if result.is_ok_and(|r| r.status().is_success()) {
-            sqlx::query("UPDATE deliveries SET status='delivered',attempts=$2,last_status=$3,last_error=NULL WHERE id=$1").bind(&id).bind(attempts).bind(status).execute(&app.db).await?;
+            pod::write_down(|| sqlx::query("UPDATE deliveries SET status='delivered',attempts=$2,last_status=$3,last_error=NULL WHERE id=$1").bind(&id).bind(attempts).bind(status).execute(&app.db)).await?;
             sent += 1;
         } else {
             let next = now() + retry_delay(attempts);
@@ -431,11 +540,15 @@ async fn deliver_outbox(app: &App) -> Result<u64> {
         return Ok(sqlx::query("UPDATE outbox SET sent_at=$1 WHERE sent_at IS NULL").bind(now()).execute(&app.db).await?.rows_affected());
     }
     // Without a Postmark token emails wait, and must not take the places of tings.
-    let due = sqlx::query("SELECT id,channel,recipient,type,data,event_key,attempts FROM outbox WHERE sent_at IS NULL AND next_at<=$1 AND (channel<>'email' OR $2) ORDER BY (data->>'summary' LIKE 'Test mode:%'),id LIMIT 100")
-        .bind(now()).bind(!app.config.postmark_token.is_empty()).fetch_all(&app.db).await?;
-    let mut proof = None;
-    let mut sent = 0;
-    for row in &due {
+    let (started, mut proof, mut sent) = (now(), None, 0);
+    for _ in 0..100 {
+        if app.life.stopping() {
+            break;
+        }
+        let mine = sqlx::query("WITH mine AS (SELECT id FROM outbox WHERE sent_at IS NULL AND next_at<=$1 AND (channel<>'email' OR $2) ORDER BY (data->>'summary' LIKE 'Test mode:%'),id LIMIT 1 FOR UPDATE SKIP LOCKED) \
+            UPDATE outbox o SET next_at=$3 FROM mine WHERE o.id=mine.id RETURNING o.id,o.channel,o.recipient,o.type,o.data,o.event_key,o.attempts")
+            .bind(started).bind(!app.config.postmark_token.is_empty()).bind(now() + CLAIM).fetch_optional(&app.db).await?;
+        let Some(row) = mine else { break };
         let (id, channel, recipient, kind, data): (i64, String, String, String, Value) = (row.get("id"), row.get("channel"), row.get("recipient"), row.get("type"), row.get("data"));
         let attempt: Result<bool> = async {
             // Without Silicon Ting there is nobody to tell that way.
@@ -453,14 +566,15 @@ async fn deliver_outbox(app: &App) -> Result<u64> {
             } else {
                 let summary = data["summary"].as_str().unwrap_or("Silicon Payments");
                 let text = format!("{summary}\n\n{}\n\n{}", data["message"].as_str().unwrap_or_default(), app.config.endpoints.pages);
-                let r = app.http.post("https://api.postmarkapp.com/email").header("x-postmark-server-token", &app.config.postmark_token)
+                let r = app.http.post(&app.config.postmark_url).header("x-postmark-server-token", &app.config.postmark_token)
                     .json(&json!({"From":"Silicon Payments <payments@teamofsilicons.com>","To":recipient,"Subject":summary,"TextBody":text,"MessageStream":"outbound"})).send().await?;
                 Ok(r.status().is_success())
             }
         }
         .await;
         if matches!(attempt, Ok(true)) {
-            sqlx::query("UPDATE outbox SET sent_at=$2 WHERE id=$1").bind(id).bind(now()).execute(&app.db).await?;
+            let at = now();
+            pod::write_down(|| sqlx::query("UPDATE outbox SET sent_at=$2 WHERE id=$1").bind(id).bind(at).execute(&app.db)).await?;
             sent += 1;
         } else {
             let attempts = row.get::<i32, _>("attempts") + 1;

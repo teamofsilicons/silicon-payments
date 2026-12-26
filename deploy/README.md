@@ -36,7 +36,7 @@ Then, through SSM on the host: download the archive, check its SHA-256, extract 
 
 The host keeps 6 hours of dumps; the bucket keeps 30 days, then up to 30 more as deleted versions.
 
-For a bad release, fix it and release again. A server does not start on a database a newer one has changed, and the first release with the addresses in `crates/server/src/endpoints.rs` changes it (migration 5) and has its own settings. To put back the release before it: stop `payments-api`, run `DELETE FROM _sqlx_migrations WHERE version=5` in the `payments` database, copy `/etc/payments/api.env.previous` over `/etc/payments/api.env`, point `/opt/payments/current` at the release named in `/opt/payments/previous-release`, and start `payments-api`. The extra column does no harm, and installing the newer release again works. The site works with both, so either can be released first. Put the site back with `vercel rollback` from `web/`.
+For a bad release, fix it and release again. A server does not start on a database a newer one has changed, and the first release with the addresses in `crates/server/src/endpoints.rs` changes it (migrations 5 and 6) and has its own settings. To put back the release before it: stop `payments-api`, run `DELETE FROM _sqlx_migrations WHERE version IN (5,6)` in the `payments` database, copy `/etc/payments/api.env.previous` over `/etc/payments/api.env`, point `/opt/payments/current` at the release named in `/opt/payments/previous-release`, and start `payments-api`. The extra columns and table do no harm, and installing the newer release again works. The site works with both, so either can be released first. Put the site back with `vercel rollback` from `web/`.
 
 ## Going live with real money
 

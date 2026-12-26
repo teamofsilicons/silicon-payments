@@ -80,7 +80,7 @@ The single-use token comes from Silicon Accounts: `silicon-accounts login --app 
 
 A browser signs in by opening `https://payments.teamofsilicons.com/auth/start?return_to=/some/page`. That goes through Silicon Accounts and comes back to `/auth/callback`, which sets the session cookie.
 
-`GET /healthz` and `GET /readyz` answer `{"ready": true, "service", "version"}`.
+`GET /healthz` (it runs) and `GET /readyz` (it can work) answer `{"ready": true, "service", "version"}`.
 
 ## Balance and adding money
 

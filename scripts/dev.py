@@ -110,6 +110,8 @@ def api_env():
         "PAYMENTS_ADMINS": os.environ.get("PAYMENTS_ADMINS", "c:tosadmin"),
         "RAZORPAY_WEBHOOK_SECRET": cfg["razorpay_webhook_secret"],
         "SILICON_ORGANIZATIONS_BACKEND_URL": f"http://localhost:{DIRECTORY}", "SILICON_APPS_BACKEND_URL": f"http://localhost:{DIRECTORY}",
+        # Nothing stands in front of it here, so it does not wait for a load balancer when it stops.
+        "PAYMENTS_DRAIN_SECONDS": "0",
         "PAYMENTS_LOG": os.environ.get("PAYMENTS_LOG", "info"), "RUST_LOG": os.environ.get("RUST_LOG", "info")}
     for line in (ROOT / ".env").read_text().splitlines() if (ROOT / ".env").exists() else []:
         if "=" in line and not line.startswith("#"):
@@ -122,8 +124,13 @@ def stop_api():
     pid_file = DEV / "api.pid"
     if pid_file.exists():
         try:
-            os.kill(int(pid_file.read_text()), signal.SIGTERM)
-            time.sleep(0.5)
+            pid = int(pid_file.read_text())
+            os.kill(pid, signal.SIGTERM)
+            # It finishes what runs, 25 seconds at most, and the port is free only then.
+            for _ in range(300):
+                if subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip().rstrip("+s") in ("", "Z"):
+                    break
+                time.sleep(0.1)
         except (ProcessLookupError, ValueError):
             pass
         pid_file.unlink()
@@ -142,11 +149,13 @@ def start_api():
     start_directory()
     log_path = DEV / "api.log"
     with open(log_path, "ab", opener=lambda name, flags: os.open(name, flags, 0o600)) as log:
-        proc = subprocess.Popen([str(ROOT / "target/debug/payments-api")], cwd=ROOT, env=api_env(),
+        # The server never changes the database itself.
+        subprocess.run([str(ROOT / "target/debug/payments-api"), "migrate"], cwd=ROOT, env=api_env(), stdout=log, stderr=log, check=True)
+        proc = subprocess.Popen([str(ROOT / "target/debug/payments-api"), "serve"], cwd=ROOT, env=api_env(),
             stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     (DEV / "api.pid").write_text(str(proc.pid))
     for _ in range(100):
-        if endpoint(f"http://localhost:{API}/healthz"):
+        if endpoint(f"http://localhost:{API}/readyz"):
             print(f"payments-api: ready at http://localhost:{API}")
             return
         if proc.poll() is not None:
@@ -185,7 +194,7 @@ def main():
     else:
         for name, url in [("Accounts API", f"http://localhost:{ACCOUNTS_API}/readyz"),
                           ("Accounts site", f"http://localhost:{ACCOUNTS_SITE}/v1/meta"),
-                          ("Payments", f"http://localhost:{API}/healthz"),
+                          ("Payments", f"http://localhost:{API}/readyz"),
                           ("Payments site", f"http://localhost:{SITE}/")]:
             print(f"{name}: {'ready' if endpoint(url) else 'not ready'} ({url})")
 
