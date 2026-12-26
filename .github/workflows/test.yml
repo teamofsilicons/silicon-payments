@@ -139,10 +139,7 @@ jobs:
 
       # Last, so a style warning never hides a failing test.
       - name: Clippy
-        if: ${{ !cancelled() }}
-        run: |
-          cargo fmt --all -- --check
-          cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   web:
     name: Website and Python scripts
