@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Set one record of teamofsilicons.com that belongs to Payments, preserving the rest of the Namecheap zone.
 
-    python3 deploy/dns.py backend.payments A 3.135.188.118                    # dry run: reads, snapshots, prints the plan
-    python3 deploy/dns.py backend.payments A 3.135.188.118 --apply
+    python3 deploy/dns.py backend.payments A SERVER_ADDRESS                    # dry run: reads, snapshots, prints the plan
+    python3 deploy/dns.py backend.payments A SERVER_ADDRESS --apply
     python3 deploy/dns.py payments CNAME x.vercel-dns-017.com --replace --apply   # change a record that is already there
 
 shortcut: reuses the reviewed Namecheap code in ../silicon-write/deploy/dns.py instead of copying it; copy it here if that checkout goes away.
