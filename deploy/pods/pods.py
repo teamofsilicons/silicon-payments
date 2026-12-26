@@ -1,22 +1,26 @@
 """What the tests in this folder share: calls to the copies, to the stand-in and to the database, and PASS or FAIL."""
 import concurrent.futures
+import contextlib
+import datetime
 import hashlib
 import hmac
 import http.client
 import json
 import os
+import re
 import subprocess
 import time
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = os.environ["NAME"]
-FAILED = []
+FAILED, CHECKED = [], []
 TOKENS = set()  # every session token of this run: none may ever be in a log
 
 
 def check(what, ok, numbers=""):
     print(f"{'PASS' if ok else 'FAIL'}  {what}" + (f"  [{numbers}]" if numbers != "" else ""), flush=True)
+    CHECKED.append(what)
     if not ok:
         FAILED.append(what)
     return ok
@@ -34,6 +38,36 @@ def stack(command):
 def sql(query):
     return docker("exec", "-i", f"{NAME}-postgres", "psql", "-h", "127.0.0.1", "-U", "postgres", "-d", "payments", "-AtqX", "-v", "ON_ERROR_STOP=1", input=query,
                   ).strip()
+
+
+def dump():
+    """Everything that is in the database, to compare. The first lines hold a value that is new each time."""
+    everything = docker("exec", f"{NAME}-postgres", "pg_dump", "-h", "127.0.0.1", "-U", "postgres", "-d", "payments", "--data-only")
+    return "\n".join(line for line in everything.splitlines() if not re.match(r"\\(un)?restrict ", line))
+
+
+INSIDE = """
+import json, sys, time, urllib.error, urllib.request
+for host, method, path, wait in json.loads(sys.argv[1]):
+    until = time.time() + wait
+    while True:
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(f"http://{host}:8080{path}", method=method, data=b"{}" if method == "POST" else None, headers={"content-type": "application/json"}), timeout=20)
+            answer = [r.status, r.read().decode()]
+        except urllib.error.HTTPError as e:
+            answer = [e.code, e.read().decode()]
+        except OSError as e:
+            answer = [0, repr(e)]
+        if answer[0] == 200 or time.time() > until:
+            break
+        time.sleep(0.3)
+    print(json.dumps(answer))
+"""
+
+
+def inside(*calls):
+    """Calls a copy that is only in the closed network, from the stand-in's container: (host, method, path, seconds to wait for a 200)."""
+    return [json.loads(line) for line in docker("exec", f"{NAME}-standin", "python3", "-c", INSIDE, json.dumps(calls)).splitlines()]
 
 
 def rows(query):
@@ -167,6 +201,21 @@ def at_once(*calls):
         return [f.result() for f in [pool.submit(c) for c in calls]]
 
 
+TROUBLE = []  # (from, until): when this test itself took the database away
+
+
+@contextlib.contextmanager
+def without_database():
+    """Postgres hangs until this ends. Errors about the database are the test's own doing for exactly that long."""
+    started = datetime.datetime.now(datetime.timezone.utc)
+    docker("pause", f"{NAME}-postgres")
+    try:
+        yield
+    finally:
+        docker("unpause", f"{NAME}-postgres")
+        TROUBLE.append((started.isoformat()[:23], datetime.datetime.now(datetime.timezone.utc).isoformat()[:23]))
+
+
 def check_logs(copies, allowed=()):
     """The logs are JSON lines without a secret, a token or an email address, and without an error the test did not cause."""
     lines = [line for copy in copies for line in subprocess.run(["docker", "logs", copy], capture_output=True, text=True, check=True).stderr.splitlines()
@@ -183,7 +232,8 @@ def check_log_lines(lines, allowed=()):
         except ValueError:
             bad.append(line)
             continue
-        if entry.get("level") == "ERROR" and not any(a in line for a in allowed):
+        ours = entry.get("message") == "Database operation failed" and any(a <= entry["timestamp"][:23] <= b for a, b in TROUBLE)
+        if entry.get("level") == "ERROR" and not ours and not any(a in line for a in allowed):
             errors.append(line)
         if any(s in line for s in secrets) or any(t in line for t in TOKENS) or any(p in line for p in ("access-", "refresh-", "slt-", "proof-", "@example.test", "whsec_")):
             private.append(line)
@@ -193,5 +243,5 @@ def check_log_lines(lines, allowed=()):
 
 
 def finish():
-    print(f"\n{'ALL PASSED' if not FAILED else 'FAILED: ' + '; '.join(FAILED)}", flush=True)
-    raise SystemExit(1 if FAILED else 0)
+    print(f"\n{f'ALL {len(CHECKED)} PASSED' if CHECKED and not FAILED else 'FAILED: ' + ('; '.join(FAILED) or 'nothing was checked')}", flush=True)
+    raise SystemExit(1 if FAILED or not CHECKED else 0)

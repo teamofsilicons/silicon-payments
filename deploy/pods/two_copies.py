@@ -3,6 +3,7 @@ import collections
 import http.client
 import itertools
 import json
+import os
 import re
 import subprocess
 import threading
@@ -10,7 +11,7 @@ import time
 import urllib.parse
 import uuid
 
-from pods import (HERE, NAME, Server, StandIn, at_once, check, check_log_lines, confirm, docker, finish, razorpay_says, rows, sql, stack)
+from pods import (HERE, NAME, Server, StandIn, at_once, check, check_log_lines, confirm, docker, finish, razorpay_says, rows, sql, stack, without_database)
 
 PRICE = 700
 LOGS = []
@@ -69,7 +70,9 @@ def subscribe(server, user, name):
 
 
 def due(subs):
-    """The period is over, and there is an approved card to fall back to."""
+    """The period is over, and there is an approved card to fall back to. The server takes a charge from after the end
+    of the period for the one of this renewal, so what this test charged a moment ago moves into the past."""
+    sql(f"UPDATE topups SET created_at=created_at-86400 WHERE subscription_id IN ({','.join(repr(s) for s in subs)})")
     sql("UPDATE subscriptions SET period_end=extract(epoch FROM now())::bigint-5,rzp_customer_id='cust_test',rzp_token_id='token_'||id,mandate_currency='INR',mandate_max_minor=10000000 "
         f"WHERE id IN ({','.join(repr(s) for s in subs)})")
 
@@ -105,9 +108,20 @@ early = one.get("/readyz")
 check("A copy on a database without tables runs, but is not ready", early.status == 503 and early.code == "database_not_migrated", early.code)
 changes = [json.loads(subprocess.run(["bash", "-c", f'. "{HERE}/stack.sh"; migrate 2>&1'], check=True, capture_output=True, text=True).stdout.splitlines()[-1])["changes"] for _ in "ab"]
 check("migrate changes the database, and the second time nothing", changes[0] > 0 and changes[1] == 0, f"{changes[0]}, then {changes[1]}")
+refused = [subprocess.run(["bash", "-c", f'. "{HERE}/stack.sh"; migrate "$(address {at})" 2>&1'], capture_output=True, text=True) for at in ("postgres wrong.pem", "other-name rds.pem")]
+check("The database is refused when its certificate is signed by somebody else, and when it is for another name", all(r.returncode != 0 and "certificate" in r.stdout for r in refused), [r.stdout[-160:].strip() for r in refused])
+if os.environ.get("UNDO_CLAIMS"):
+    # can-it-fail.sh: whatever a copy claims is not claimed, and a charge it wrote down is not found again.
+    sql("CREATE FUNCTION not_claimed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.attempts=OLD.attempts THEN NEW.next_at=OLD.next_at; END IF; RETURN NEW; END $$;"
+        "CREATE TRIGGER not_claimed BEFORE UPDATE ON deliveries FOR EACH ROW EXECUTE FUNCTION not_claimed();"
+        "CREATE TRIGGER not_claimed BEFORE UPDATE ON outbox FOR EACH ROW EXECUTE FUNCTION not_claimed();"
+        "CREATE FUNCTION not_found() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.charge_key=NEW.charge_key||random(); NEW.created_at=1; RETURN NEW; END $$;"
+        "CREATE TRIGGER not_found BEFORE INSERT ON topups FOR EACH ROW WHEN (NEW.charge_key IS NOT NULL) EXECUTE FUNCTION not_found();")
 stack("start_copy 2")
 two = Server("copy-2")
 check("Both copies are ready while Accounts and Razorpay don't answer at all", one.ready() and two.ready())
+over_tls = sql("SELECT count(*) FILTER (WHERE ssl)||' of '||count(*) FROM pg_stat_ssl JOIN pg_stat_activity USING(pid) WHERE client_addr<>'127.0.0.1'")
+check("Every connection to the database is over TLS", over_tls.split(" of ")[0] == over_tls.split(" of ")[1] != "0", over_tls)
 stack("start_standin")
 standin = StandIn()
 assert standin.ready(path="/control/counts")
@@ -154,9 +168,8 @@ docker("pause", f"{NAME}-standin")
 slow = [c.get("/readyz").status for c in both]
 docker("unpause", f"{NAME}-standin")
 check("Accounts hangs: both copies stay ready", slow == [200, 200], slow)
-docker("pause", f"{NAME}-postgres")
-without = [(c.get("/healthz").status, c.get("/readyz").status) for c in both]
-docker("unpause", f"{NAME}-postgres")
+with without_database():
+    without = [(c.get("/healthz").status, c.get("/readyz").status) for c in both]
 check("The database hangs: both run, and neither is ready", without == [(200, 503)] * 2, without)
 
 part("2. Live connections: Payments has none, so this is left out")
@@ -430,7 +443,6 @@ check("The books add up: all money added is in a balance or was spent", off == "
 part("Logs")
 for copy in both:
     keep_logs(copy.name)
-# The test made the database hang, and killed a copy.
-check_log_lines(LOGS, allowed=("Database operation failed", "database"))
+check_log_lines(LOGS)
 print(f"\nThe checks took {time.monotonic() - STARTED:.0f} s.")
 finish()

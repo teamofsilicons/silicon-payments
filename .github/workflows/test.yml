@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18-alpine
         env:
           POSTGRES_DB: payments
           POSTGRES_HOST_AUTH_METHOD: trust # no password: this database lives only as long as the job

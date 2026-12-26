@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Stands in for every service Silicon Payments asks, for the tests in this folder. Everything is kept in memory.
 
-    python3 standin.py --port 9000 --delay-ms 0
+    python3 standin.py --port 9000 --delay-ms 0 --https-port 443
 
 It answers for Silicon Accounts, Organizations, Apps and Ting, for Razorpay (/rzp), exchange rates (/fx), Postmark
 (/email) and a seller's own server (/seller/hook). It never passes a call on, and no key of anybody works here.
+On --https-port it only writes down who was called, and hangs up: where the live names lead here, no call goes unseen.
 
 Anybody can sign in: 'slt-asha-1' and 'code-asha-1' sign in the Carbon c:asha, 'slt-si.nova-1' her Silicon si:nova, and
 'slt-si.kit.bela-1' the Silicon si:kit of c:bela. Accounts are known once they have signed in.
@@ -24,6 +25,7 @@ import datetime
 import json
 import re
 import secrets
+import socket
 import threading
 import time
 import urllib.parse
@@ -472,10 +474,26 @@ class Server(ThreadingHTTPServer):
         pass  # a copy that is killed in the middle of a call
 
 
+def hang_up(port):
+    door = socket.create_server(("0.0.0.0", port), backlog=64)
+    while True:
+        caller, _ = door.accept()
+        with caller:
+            caller.settimeout(2)
+            try:
+                name = re.search(rb"[a-z0-9-]+(\.[a-z0-9-]+)*\.com", caller.recv(4096))
+            except OSError:
+                name = None
+            log("https", host=name.group().decode() if name else "unknown")
+
+
 if __name__ == "__main__":
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--port", type=int, default=9000)
     options.add_argument("--delay-ms", type=int, default=0, help="added to every answer")
+    options.add_argument("--https-port", type=int)
     options = options.parse_args()
+    if options.https_port:
+        threading.Thread(target=hang_up, args=(options.https_port,), daemon=True).start()
     SETTINGS["delay_ms"] = options.delay_ms
     Server(("0.0.0.0", options.port), Handler).serve_forever()

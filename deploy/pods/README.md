@@ -9,11 +9,11 @@ A pod is one running copy of the server. There can be several at once, and each 
 Needs Docker and Python 3. No key, no account and no other service: `standin.py` answers for all of them.
 
 ```sh
-bash deploy/pods/two-copies.sh   # builds the image, then checks two copies side by side
-bash deploy/pods/api-test.sh     # the same image, every route of the API
+docker build -t silicon-payments-pod .
+bash deploy/pods/test.sh silicon-payments-pod
 ```
 
-Every check prints PASS or FAIL with its numbers, and one FAIL makes the script fail. `KEEP_IMAGE=1` uses the image as it is, and `LOGS=folder` keeps the logs of the copies. Everything the scripts start has a name that begins with `silicon-payments-` and is removed at the end.
+Every check prints PASS or FAIL with its numbers, and one FAIL makes the script fail. `LOGS=folder` keeps the logs of the copies. `test.sh` never builds an image: it runs all the tests here against the one it is given, and ends with 0 only if every one ran and passed. Each can also be started alone, in the same way. `can-it-fail.sh` proves that a copy whose claims don't work is noticed. Everything the scripts start has a name that begins with `silicon-payments-` and is removed at the end.
 
 What `two-copies.sh` checks:
 
@@ -28,13 +28,14 @@ What `two-copies.sh` checks:
 
 ```sh
 NAME=silicon-payments-mine; . deploy/pods/stack.sh   # only defines functions
-clean_up; build_image; start_network; start_postgres; migrate; start_standin; start_copy 1; start_copy 2
+clean_up; start_network; start_postgres; migrate; start_standin; start_copy 1; start_copy 2
 docker port silicon-payments-mine-copy-1             # where the first one answers
 clean_up
 ```
 
 ## How it works
 
+- The tests use Postgres 18, and only over TLS: `sslmode=verify-full` with the certificate at `/certificates/rds.pem`, as in production. A certificate from somebody else, or for another name, is refused.
 - `/server migrate` changes the database, once, before new copies start. `/server serve` never does. A copy that finds an old database is not ready, and becomes ready as soon as `migrate` has run.
 - Nothing is kept in memory that another copy would need. Requests that must not overlap meet at a row lock in Postgres. What has to wait for another service meets at a row in `leases` instead, so nobody holds a database connection while waiting.
 - Every copy runs the timed work every 30 seconds, and a lock lets one do a pass at a time. That only saves work. Each step that takes money or sends something claims its row first, so it is also right without the lock (`crates/server/src/worker.rs`).

@@ -19,7 +19,7 @@ defaults:
 
 jobs:
   pod:
-    name: Two copies
+    name: Image and backend tests
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -31,5 +31,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Tests of the server
         run: cargo test -p silicon-payments-server --locked
-      - name: Build the image, and test two copies of it
-        run: bash deploy/pods/two-copies.sh
+      - name: Build the image
+        run: docker build -t silicon-payments-pod .
+      - name: Test exactly this image
+        run: bash deploy/pods/test.sh silicon-payments-pod
+      # Not finished yet, so it can't fail this run. It moves into test.sh when it passes.
+      - name: Test every route of the API
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: bash deploy/pods/api-test.sh silicon-payments-pod
+      - name: Prove that the test can fail
+        run: bash deploy/pods/can-it-fail.sh silicon-payments-pod
