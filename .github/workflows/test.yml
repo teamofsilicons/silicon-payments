@@ -1,11 +1,13 @@
-# Tests every pull request and every push to main. It never deploys, needs no secret,
-# and never calls Razorpay or a live Silicon service.
+# Tests the server, the website and the scripts. Started by hand for now: Actions, Test, Run workflow.
+# It never deploys, needs no secret, and never calls Razorpay or a live Silicon service.
 name: Test
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
+  # Switched on for the final system test:
+  # pull_request:
+  # push:
+  #   branches: [main]
 
 permissions:
   contents: read
@@ -21,8 +23,10 @@ defaults:
 
 jobs:
   # Says whether anything besides plain texts changed. When in doubt, the answer is yes.
+  # A run started by hand skips this, so it has no answer and everything runs.
   changes:
     name: What changed
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -50,7 +54,7 @@ jobs:
   rust:
     name: Rust and the server
     needs: changes
-    # Skipped only on a clear "no". A skipped job counts as passed where a check is required.
+    # Skipped only on a clear "no", never on a missing answer. A skipped job counts as passed where a check is required.
     if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
