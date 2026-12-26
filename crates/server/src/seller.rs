@@ -536,7 +536,11 @@ async fn get_payout_details(State(app): State<App>, h: HeaderMap, Path(app_id): 
 }
 async fn save_details(tx: &mut Tx<'_>, app: &App, c: &Caller, body: &Value, authors: &[String]) -> Result<()> {
     let (details, country) = details_of(body)?;
-    let had: bool = sqlx::query_scalar("SELECT payout_details IS NOT NULL FROM sellers WHERE app_id=$1 FOR UPDATE").bind(&c.app_id).fetch_one(&mut **tx).await?;
+    let old: Option<String> = sqlx::query_scalar("SELECT payout_details FROM sellers WHERE app_id=$1 FOR UPDATE").bind(&c.app_id).fetch_one(&mut **tx).await?;
+    let had = old.is_some();
+    if let Some(old) = old {
+        app.unseal(&old)?;
+    }
     // The 48 hour hold is for a change; the first details hold nothing.
     sqlx::query("UPDATE sellers SET payout_details=$2,payout_country=$3,payout_details_at=CASE WHEN $4 THEN $5 ELSE NULL END WHERE app_id=$1")
         .bind(&c.app_id).bind(app.seal(&details)?).bind(&country).bind(had).bind(now()).execute(&mut **tx).await?;
@@ -578,6 +582,8 @@ async fn request_payout(State(app): State<App>, h: HeaderMap, Path(app_id): Path
         return Err(Error::new(422, "payout_details_needed", "The first payout needs the seller's details: legal name, bank account, and tax details like PAN for India.")
             .hint("Send legal_name, country, bank{account_number, ifsc | swift} and tax{pan} with this request. They are kept for next time."));
     };
+    // Whoever pays it out has to be able to read them.
+    app.unseal(&details)?;
     if s.get::<bool, _>("payouts_frozen") {
         return Err(Error::new(403, "payouts_frozen", "Payouts for this seller are frozen by Team of Silicons.").hint("Write to Team of Silicons to find out why."));
     }
@@ -643,9 +649,12 @@ async fn set_webhook(State(app): State<App>, h: HeaderMap, Path(app_id): Path<St
     let c = caller(&app, &h, &app_id, body["mode"].as_str()).await?;
     let url = string(&body, "url")?;
     webhook_url_ok(&app, url)?;
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM webhooks WHERE app_id=$1 AND mode=$2)").bind(&app_id).bind(&c.mode).fetch_one(&app.db).await?;
+    let old: Option<String> = sqlx::query_scalar("SELECT secret FROM webhooks WHERE app_id=$1 AND mode=$2").bind(&app_id).bind(&c.mode).fetch_optional(&app.db).await?;
     let mut shown = Value::Null;
-    if !exists || body["rotate"] == true {
+    if old.is_none() || body["rotate"] == true {
+        if let Some(old) = old {
+            app.unseal(&old)?;
+        }
         let secret = format!("whsec_{}", random());
         sqlx::query("INSERT INTO webhooks(app_id,mode,url,secret,updated_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(app_id,mode) DO UPDATE SET url=$3,secret=$4,updated_at=$5")
             .bind(&app_id).bind(&c.mode).bind(url).bind(app.seal(&json!(secret))?).bind(now()).execute(&app.db).await?;

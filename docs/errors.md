@@ -51,6 +51,7 @@ A request whose body is not JSON, or that lacks `Content-Type: application/json`
 | `not_found` | 404 | There is no such API endpoint. | Check the path against [API](api.md). |
 | `invalid_origin` | 403 | A browser sent a change from another site. | Call the API from your server, not from a page on another origin. |
 | `origin_required` | 403 | A change came with the browser session cookie but no `Origin` and no `Authorization` header. | Send `Authorization: Bearer ...`. |
+| `sealed_with_another_key` | 500 | The server was started with another encryption key than the one this was saved with. Nothing was changed. | Only whoever runs the server can put this right. |
 | `internal_error` | 500 | The request could not be completed. | Retry. If it stays, report it: `silicon-payments report`. |
 | `database_error` | 500 | The change could not be saved. Nothing was charged. | Retry with the same key. |
 | `busy` | 503 | Too much was asked for at once. | Retry in a moment with the same key. |

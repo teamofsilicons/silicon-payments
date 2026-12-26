@@ -186,16 +186,19 @@ impl App {
         let bytes = cipher.encrypt(&Nonce::from(nonce), v.to_string().as_bytes()).map_err(|_| internal())?;
         Ok(STANDARD.encode([nonce.to_vec(), bytes].concat()))
     }
+    /// Whoever writes a new value over a sealed one opens the old one first: a server with the wrong key must never replace it.
     pub fn unseal(&self, s: &str) -> Result<Value> {
-        let b = STANDARD.decode(s).map_err(|_| internal())?;
-        if b.len() < 13 {
-            return Err(internal());
-        }
-        let cipher = Aes256Gcm::new_from_slice(&self.config.key).map_err(|_| internal())?;
-        let bytes = cipher
-            .decrypt(&Nonce::from(<[u8; 12]>::try_from(&b[..12]).map_err(|_| internal())?), &b[12..])
-            .map_err(|_| internal())?;
-        serde_json::from_slice(&bytes).map_err(|_| internal())
+        let open = || {
+            let b = STANDARD.decode(s).ok()?;
+            let (nonce, sealed) = b.split_at_checked(12)?;
+            let bytes = Aes256Gcm::new_from_slice(&self.config.key).ok()?.decrypt(&Nonce::from(<[u8; 12]>::try_from(nonce).ok()?), sealed).ok()?;
+            serde_json::from_slice(&bytes).ok()
+        };
+        open().ok_or_else(|| {
+            tracing::error!("A saved value can't be opened: it was sealed with another PAYMENTS_ENCRYPTION_KEY");
+            Error::new(500, "sealed_with_another_key", "This was saved with another encryption key, so it can't be opened here. Nothing was changed.")
+                .hint("Whoever runs this server has to start it with the right PAYMENTS_ENCRYPTION_KEY.")
+        })
     }
 }
 

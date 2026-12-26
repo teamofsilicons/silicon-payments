@@ -484,7 +484,8 @@ async fn deliver_webhooks(app: &App) -> Result<u64> {
             .bind(started).bind(now() + CLAIM).fetch_optional(&app.db).await?;
         let Some(d) = mine else { break };
         let (id, body): (String, String) = (d.get("id"), d.get("body"));
-        let secret = app.unseal(d.get("secret"))?;
+        // It waits, and is tried again when its claim is over. The others go out.
+        let Ok(secret) = app.unseal(d.get("secret")) else { continue };
         let at = chrono::Utc::now().timestamp();
         let result = client.post(d.get::<String, _>("url"))
             .header("content-type", "application/json")

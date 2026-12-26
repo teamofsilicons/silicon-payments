@@ -249,7 +249,8 @@ async fn saved_tokens(app: &App, session_hash: &str) -> Result<(String, Value, i
         return Err(Error::new(401, "session_expired", "This sign-in has ended.").hint("Sign in again."));
     }
     let sealed: String = row.get("tokens");
-    let tokens = app.unseal(&sealed)?;
+    // Like one that has ended, so nobody is stuck. The row stays as it is.
+    let tokens = app.unseal(&sealed).map_err(|_| Error::new(401, "session_expired", "This sign-in can't be used here.").hint("Sign in again."))?;
     Ok((sealed, tokens, row.get("expires_at")))
 }
 async fn fresh_tokens(app: &App, session_hash: &str) -> Result<Option<Value>> {
