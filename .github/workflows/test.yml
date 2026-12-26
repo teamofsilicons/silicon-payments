@@ -1,0 +1,158 @@
+# Tests every pull request and every push to main. It never deploys, needs no secret,
+# and never calls Razorpay or a live Silicon service.
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops its older run. Every run on main finishes.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Says whether anything besides plain texts changed. When in doubt, the answer is yes.
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: decide
+        env:
+          # A pull request is checked out as if already merged, so HEAD^1 is main without it.
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+          # docs/ is not on this list: it is built into the command and the website.
+          TEXTS: ^(understanding/.*|((crates/[^/]+|deploy|scripts|web)/)?README\.md)$
+        run: |
+          build=true
+          if changed=$(git diff --name-only --no-renames "$BEFORE" HEAD) && [ -n "$changed" ]; then
+            echo "$changed"
+            if ! grep -qvE "$TEXTS" <<< "$changed"; then build=false; fi
+          fi
+          echo "Run the builds: $build"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  rust:
+    name: Rust and the server
+    needs: changes
+    # Skipped only on a clear "no". A skipped job counts as passed where a check is required.
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: payments
+          POSTGRES_HOST_AUTH_METHOD: trust # no password: this database lives only as long as the job
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d payments"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust version in rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }} # pull requests only read it
+      - name: Unit tests and documentation examples
+        run: cargo test --workspace --locked
+      - name: Build the programs
+        run: cargo build --workspace --locked
+
+      # The first start fills an empty database. The second must accept that database as it is.
+      - name: Start the server twice on a real Postgres
+        env:
+          PAYMENTS_DATABASE_URL: postgres://postgres@127.0.0.1:5432/payments
+          PAYMENTS_ENVIRONMENT: development
+          PAYMENTS_DELIVERY: local
+          # Nothing listens on port 9, so no outside service can be reached. No Razorpay key is set either.
+          PAYMENTS_RAZORPAY_URL: http://127.0.0.1:9
+          PAYMENTS_FX_URL: http://127.0.0.1:9
+          PAYMENTS_ACCOUNTS_URL: http://127.0.0.1:9
+          PAYMENTS_ORGANIZATIONS_URL: http://127.0.0.1:9
+          PAYMENTS_APPS_URL: http://127.0.0.1:9
+          PAYMENTS_TING_URL: http://127.0.0.1:9
+        run: |
+          # Throwaway values, made for this run only.
+          PAYMENTS_ENCRYPTION_KEY=$(openssl rand -base64 32)
+          PAYMENTS_APP_SECRET=$(openssl rand -hex 32)
+          export PAYMENTS_ENCRYPTION_KEY PAYMENTS_APP_SECRET
+          api=http://127.0.0.1:8860
+          sql() { psql -h 127.0.0.1 -U postgres -d payments -Atc "$1"; }
+
+          tables=$(sql "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")
+          echo "Tables before the first start: $tables"
+          test "$tables" = 0
+
+          for start in first second; do
+            echo "--- $start start"
+            target/debug/payments-api &
+            server=$!
+            curl -fsS --retry 30 --retry-delay 1 --retry-connrefused "$api/readyz"; echo
+
+            applied=$(sql "SELECT count(*) FROM _sqlx_migrations WHERE success")
+            files=$(find migrations -name '*.sql' | wc -l)
+            echo "Migrations applied: $applied of $files"
+            test "$applied" = "$files"
+
+            # Every timed job once, so a query that does not fit the tables fails here.
+            curl -fsS -X POST "$api/v1/dev/tick"; echo
+
+            status=$(curl -sS -o "$RUNNER_TEMP/answer" -w '%{http_code}' "$api/v1/balance")
+            echo "Balance without signing in: $status $(cat "$RUNNER_TEMP/answer")"
+            test "$status" = 401
+
+            kill "$server"
+            wait "$server" # fails if the server did not stop cleanly
+          done
+
+      # Last, so a style warning never hides a failing test.
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  web:
+    name: Website and Python scripts
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Compiled, never run: most of them need Razorpay's test keys or a local Silicon Accounts.
+      - name: Python scripts compile
+        run: python3 -m compileall -f scripts deploy
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.5.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+      - name: Check the types and build
+        working-directory: web
+        run: pnpm build

@@ -36,6 +36,8 @@ python3 scripts/demo.py session owner   # a session token; set it as the sp_sess
 
 ## Test it
 
+GitHub tests every pull request and every push to `main` ([test.yml](.github/workflows/test.yml)): the Rust tests and clippy, the server on an empty Postgres, the website build, and that the Python scripts compile. A change to only READMEs or `understanding/` skips the builds. The Python scripts below need Razorpay's test keys or a local Silicon Accounts, so they are still run by hand.
+
 ```sh
 cargo test                           # money maths, fees, signatures, the CLI tree
 python3 scripts/acceptance.py        # every rule in UNDERSTANDING.md, against Razorpay test mode; wants an empty database
