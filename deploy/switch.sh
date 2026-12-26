@@ -1,7 +1,7 @@
-# Already run on 2026-12-25. Kept as a record: don't run it again.
+# Already run on 2026-12-25. Kept as a record: don't run it again. BUCKET, OLD_DATABASE and ADMIN_ID stand for the real names, which are not public.
 # Real money: keep the test database under another name, install as production on an empty one, and go back by itself if that fails.
 set -eu
-REV=5b3cc5b2719ddda79b047585777ad2b5790f178b; SHA=6d8989720018ca4ae572df3b545fea3e7b25207a69d36edecbf81de2c7550ab6; BUCKET=silicon-payments-production-backups-wosdif8aclq3; OLD=payments_before_real_money
+REV=5b3cc5b2719ddda79b047585777ad2b5790f178b; SHA=6d8989720018ca4ae572df3b545fea3e7b25207a69d36edecbf81de2c7550ab6; BUCKET=BUCKET; OLD=OLD_DATABASE
 W=$(mktemp -d /root/payments-release.XXXX); cd $W
 q(){ runuser -u postgres -- psql -d "$1" -v ON_ERROR_STOP=1 -At -c "$2"; }
 back(){ code=$?; if [ $code -ne 0 ]; then set +e; echo "FAILED ($code): going back to the test server"; systemctl stop payments-api || true
@@ -16,7 +16,7 @@ test -z "$(q postgres "select 1 from pg_database where datname='$OLD'")"
 aws s3 cp s3://$BUCKET/releases/$REV.tar.gz release.tar.gz --region us-east-2 --only-show-errors; echo "$SHA  release.tar.gz" | sha256sum -c -; tar xzf release.tar.gz install.py
 cp -p /etc/payments/api.env $W/api.env.before; readlink -f /opt/payments/current > $W/current.before; trap back EXIT
 echo "test data: $(q payments "select (select count(*) from balances)||' balances, '||(select count(*) from topups)||' top-ups, '||(select count(*) from payments where mode='live')||' live payments'")"
-ADMIN=$(q payments "select uuid from identities where public_id='c:saket'"); test ${#ADMIN} -ge 32
+ADMIN=$(q payments "select uuid from identities where public_id='ADMIN_ID'"); test ${#ADMIN} -ge 32
 systemctl stop payments-api
 runuser -u postgres -- pg_dump -Fc payments > /var/lib/payments/before-real-money.dump; chmod 600 /var/lib/payments/before-real-money.dump
 aws s3 cp /var/lib/payments/before-real-money.dump s3://$BUCKET/backups/before-real-money.dump --region us-east-2 --only-show-errors

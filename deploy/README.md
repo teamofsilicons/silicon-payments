@@ -4,19 +4,21 @@ Last updated: 2026-12-26
 
 Silicon Payments runs at https://payments.teamofsilicons.com since 2026-12-10, and **takes real money with live Razorpay keys since 2026-12-25**. The site is on Vercel; the API is on its own host at https://backend.payments.teamofsilicons.com, laid out the way Silicon Contacts is (`../silicon-contacts/deploy`). Vercel passes `/v1`, `/auth`, `/healthz` and `/readyz` on to the API (`web/vercel.json`), so the browser only ever talks to payments.teamofsilicons.com and cookies, sign-in and the CLI's address are unchanged.
 
+This repo is public. Words in capitals, like `SERVER_ID`, stand for real values that are kept in the team's private notes. Never write them here.
+
 | What | Where |
 |---|---|
 | AWS | profile `silicon-deployment`, region `us-east-2`, stack `silicon-payments-production` (`deploy/stack.json`), termination protection on |
-| Host | `i-08c36ed627dc7b81e`, `t4g.small`, Amazon Linux 2023; administration through SSM only |
-| Address | `3.135.188.118`, the instance's own public address, **not an Elastic IP**: the account's limit of 10 in us-east-2 was reached then. It changes if the instance is stopped and started (a reboot keeps it). There is room now (5 of 10 used on 2026-12-26): update the stack with `ElasticIp=true`, and change the DNS record right after |
+| Host | `SERVER_ID`, `t4g.small`, Amazon Linux 2023; administration through SSM only |
+| Address | `SERVER_ADDRESS`, the instance's own public address, **not an Elastic IP**: the account's limit of 10 in us-east-2 was reached then. It changes if the instance is stopped and started (a reboot keeps it). There is room now (5 of 10 used on 2026-12-26): update the stack with `ElasticIp=true`, and change the DNS record right after |
 | Site | Vercel project `silicon-payments-web` (linked in `web/.vercel`), domain `payments.teamofsilicons.com` |
 | DNS | Namecheap (`deploy/dns.py`): A `payments` to Vercel's `76.76.21.21`, A `backend.payments` to the host |
 | Secrets | Secrets Manager `silicon-payments/production/runtime`: app secret, database URL, encryption key, Razorpay keys and webhook secret, GSTIN, legal name and address |
-| Bucket | `silicon-payments-production-backups-wosdif8aclq3`: `releases/`, and hourly database dumps under `backups/`, kept 30 days and then up to 30 more as deleted versions |
+| Bucket | `BUCKET`: `releases/`, and hourly database dumps under `backups/`, kept 30 days and then up to 30 more as deleted versions |
 | On the host | `/opt/payments/current` (release), `/etc/payments/api.env` (root only), Postgres on loopback, Caddy for HTTPS, services `payments-api`, `payments-caddy`, `payments-backup.timer` |
-| Sign-in | app `silicon-payments` in Silicon Apps, private and unpublished, author `si:saket-agents`; return address `https://payments.teamofsilicons.com/auth/callback` |
-| Admin | `c:saket`, by account uuid (`PAYMENTS_ADMINS` in `/etc/payments/api.env`) |
-| Names and photos | Since 2026-12-11 Silicon Accounts production lists `silicon-payments` beside `silicon-contacts` in `ACCOUNTS_PROFILE_DIRECTORY_APP_IDS` (its runtime secret `silicon-accounts/production/runtime` and `/etc/accounts/api.env` on the Accounts host `i-05f96f7a17449a2e0`, then `systemctl restart accounts-api`). Without it an account lookup returns no name or photo, and Accounts refuses the list of a Carbon's Silicons (`GET /v1/accounts/{uuid}/silicons`, in Accounts since release `accounts-app-silicons`), so Budgets offers only the Silicons that signed in here |
+| Sign-in | app `silicon-payments` in Silicon Apps, private and unpublished, author `AUTHOR_ID`; return address `https://payments.teamofsilicons.com/auth/callback` |
+| Admin | `ADMIN_ID`, by account uuid (`PAYMENTS_ADMINS` in `/etc/payments/api.env`) |
+| Names and photos | Since 2026-12-11 Silicon Accounts production lists `silicon-payments` beside `silicon-contacts` in `ACCOUNTS_PROFILE_DIRECTORY_APP_IDS` (its runtime secret `silicon-accounts/production/runtime` and `/etc/accounts/api.env` on the Accounts host `ACCOUNTS_SERVER_ID`, then `systemctl restart accounts-api`). Without it an account lookup returns no name or photo, and Accounts refuses the list of a Carbon's Silicons (`GET /v1/accounts/{uuid}/silicons`, in Accounts since release `accounts-app-silicons`), so Budgets offers only the Silicons that signed in here |
 
 ## Release
 
@@ -39,11 +41,11 @@ For a bad release, fix it and release again. The only earlier release that start
 
 ## Going live with real money
 
-Switched on 2026-12-25 with `deploy/switch.sh` (kept as a record: don't run it again), release `5b3cc5b2719ddda79b047585777ad2b5790f178b`. The database started empty. The test one is kept on the host as `payments_before_real_money`, with a dump in the bucket (`backups/before-real-money.dump`, gone within about 60 days): its Live balances were paid with test cards and are not real.
+Switched on 2026-12-25 with `deploy/switch.sh` (kept as a record: don't run it again), release `5b3cc5b2719ddda79b047585777ad2b5790f178b`. The database started empty. The test one is kept on the host under another name, with a dump in the bucket (`backups/before-real-money.dump`, gone within about 60 days): its Live balances were paid with test cards and are not real.
 
 - New live keys: a person puts them in `.env` and runs `python3 deploy/live_keys.py`, which checks and stores them, keeps the webhook secret and copies it. The server reads them at the next release.
 - The webhook, in Razorpay's dashboard in Live mode: `https://backend.payments.teamofsilicons.com/v1/razorpay/webhook` (the API's own address, so the signed body never passes through Vercel), with that secret and the events `payment.captured`, `order.paid` and `payment.dispute.created`. Not `payment.failed`: people often try again in the same window. Without it payments are still found within minutes, but disputes are not noticed. After a payment `rzp_events` has a row.
-- Razorpay had approved only `https://www.teamofsilicons.com/`. `https://payments.teamofsilicons.com` has to be added in their dashboard (Account & Settings, Business website details), once the policy pages are live. Until they approve it, 24 to 48 hours later, it may refuse payments (ticket #22551140).
+- Razorpay had approved only `https://www.teamofsilicons.com/`. `https://payments.teamofsilicons.com` has to be added in their dashboard (Account & Settings, Business website details), once the policy pages are live. Until they approve it, 24 to 48 hours later, it may refuse payments.
 
 With real money:
 
