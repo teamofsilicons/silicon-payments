@@ -55,8 +55,8 @@ jobs:
       - name: Install the Rust version in rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Tests of the server
-        run: cargo test -p silicon-payments-server --locked 2>&1 | tee "$RUNNER_TEMP/server.txt"
+      - name: Rust tests
+        run: cargo test --workspace --locked 2>&1 | tee "$RUNNER_TEMP/server.txt"
       - name: Build the image
         run: docker build --progress plain -t silicon-payments-pod . 2>&1 | tee "$RUNNER_TEMP/image.txt"
       - name: Test exactly this image
