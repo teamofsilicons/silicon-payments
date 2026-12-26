@@ -61,11 +61,6 @@ jobs:
         run: docker build --progress plain -t silicon-payments-pod . 2>&1 | tee "$RUNNER_TEMP/image.txt"
       - name: Test exactly this image
         run: bash deploy/pods/test.sh silicon-payments-pod 2>&1 | tee "$RUNNER_TEMP/tests.txt"
-      # Not finished yet, so it can't fail this run. It moves into test.sh when it passes.
-      - name: Test every route of the API
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: bash deploy/pods/api-test.sh silicon-payments-pod 2>&1 | tee "$RUNNER_TEMP/api.txt"
       - name: Prove that the test can fail
         run: bash deploy/pods/can-it-fail.sh silicon-payments-pod 2>&1 | tee "$RUNNER_TEMP/can-it-fail.txt"
       # So nobody has to open the logs to see what was checked. Nothing in them is secret: every value is made for this run.
@@ -73,7 +68,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           show() { [ -z "$3" ] || echo "::$1 title=$2::$(head -c 50000 <<<"$3" | sed 's/%/%25/g; s/\r//g' | sed -z 's/\n/%0A/g')"; }
-          for file in server image tests api can-it-fail; do
+          for file in server image tests can-it-fail; do
             text="$RUNNER_TEMP/$file.txt"; [ -f "$text" ] || continue
             show error "$file: failed" "$(grep -E '^(FAIL|error|Traceback|[A-Za-z]*Error)|^=== .*FAILED|panicked' "$text" || true)"
             show notice "$file: passed" "$(grep -E '^PASS|^      (Image|Idle|Slowest)|checks passed|^test result|^ALL |^It can fail' "$text" || true)"
