@@ -519,7 +519,8 @@ fn details_of(body: &Value) -> Result<(Value, String)> {
     Ok((json!({"legal_name":string(body, "legal_name")?,"country":country,"bank":bank,"tax":body["tax"]}), country))
 }
 fn masked(details: &Value) -> Value {
-    let tail = |v: &Value| v.as_str().map(|s| format!("••••{}", &s[s.len().saturating_sub(4)..]));
+    // Counted in characters: cut in the middle of one, the answer would fail.
+    let tail = |v: &Value| v.as_str().map(|s| format!("••••{}", s.chars().skip(s.chars().count().saturating_sub(4)).collect::<String>()));
     json!({"legal_name":details["legal_name"],"country":details["country"],
         "bank":{"account_number":tail(&details["bank"]["account_number"]),"ifsc":details["bank"]["ifsc"],"swift":details["bank"]["swift"],"bank_name":details["bank"]["bank_name"]},
         "tax":{"pan":tail(&details["tax"]["pan"]),"tax_id":tail(&details["tax"]["tax_id"])}})
