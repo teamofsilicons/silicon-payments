@@ -480,7 +480,11 @@ async fn ready(State(app): State<App>) -> Result<Json<Value>> {
         return Err(Error::new(503, "stopping", "This copy is stopping. Another one answers."));
     }
     let newest = MIGRATIONS.iter().map(|m| m.version).max().unwrap_or(0);
-    let have = sqlx::query_scalar::<_, Option<i64>>("SELECT MAX(version) FROM _sqlx_migrations WHERE success").fetch_one(&app.db);
+    let have = async {
+        // Before the first 'migrate' there is no such table yet.
+        let any: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL").fetch_one(&app.db).await?;
+        if any { sqlx::query_scalar::<_, Option<i64>>("SELECT MAX(version) FROM _sqlx_migrations WHERE success").fetch_one(&app.db).await } else { Ok(None) }
+    };
     match tokio::time::timeout(std::time::Duration::from_secs(3), have).await {
         Ok(Ok(version)) if version.unwrap_or(0) >= newest => Ok(healthy().await),
         Ok(Ok(_)) => Err(Error::new(503, "database_not_migrated", "The database misses changes this version needs.").hint("Run 'payments-api migrate' first.")),
