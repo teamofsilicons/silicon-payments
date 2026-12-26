@@ -1,5 +1,5 @@
 # The server, as it runs in a pod: one program for ARM Linux, nothing else (deploy/pods/README.md).
-FROM rust:1-bookworm AS build
+FROM rust:1.98.0-bookworm AS build
 WORKDIR /src
 COPY . .
 # The two caches only make the next build on the same machine faster. Nothing of them is in the image.
