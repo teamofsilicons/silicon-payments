@@ -347,6 +347,10 @@ def refund(call, payment_id):
         if SETTINGS["refund_status"] == "refused" or left == 0:
             refuse("The refund amount is not allowed")
         SETTINGS["refunds_left"] = left and left - 1
+    if SETTINGS["refund_status"] == "lost":  # it arrives and nothing comes of it
+        log("refund_lost", payment=payment_id, amount=body["amount"])
+        time.sleep(SETTINGS["refund_wait"])
+        refuse("Try again")
     made = {"id": "rfnd_" + secrets.token_hex(7), "payment_id": payment_id, "status": "processed", "created_at": int(time.time()), **body}
     with LOCK:
         REFUNDS.append(made)
