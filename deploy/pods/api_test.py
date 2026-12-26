@@ -345,7 +345,7 @@ odd = [call("GET", f"/v1/apps/shop/analytics?days={v}", who=SHOP).status for v i
 check("Odd numbers of days are answered", odd == [200] * 3, odd)
 test("GET /v1/apps/{app}/earnings", "/v1/apps/shop/earnings", who=SHOP, strangers=not_seller, good=lambda a: a.body["pending_cents"] > 0 and a.body["available_cents"] == 0)
 DETAILS = {"legal_name": "Shop LLP", "country": "IN", "bank": {"account_number": "000111222333", "ifsc": "TEST0000001"}, "tax": {"pan": "ABCDE1234F"}}
-wrong_details = [("missing", {"legal_name": "x"}, 422), ("no bank", {"legal_name": "x", "country": "IN"}, 422), ("no PAN", {**DETAILS, "tax": {}}, 422), ("bank type", {**DETAILS, "bank": "HDFC"}, 422), ("country type", {**DETAILS, "country": 5}, 422), ("name too long", {**DETAILS, "legal_name": LONG}, 422)]
+wrong_details = [("missing", {"legal_name": "x"}, 422), ("no bank", {"legal_name": "x", "country": "IN"}, 422), ("no PAN", {**DETAILS, "tax": {}}, 422), ("bank type", {**DETAILS, "bank": "HDFC"}, 422), ("country type", {**DETAILS, "country": 5}, 422), ("not a country code", {**DETAILS, "country": "India"}, 422), ("name too long", {**DETAILS, "legal_name": LONG}, 422)]
 test("GET /v1/apps/{app}/payouts/quote", "/v1/apps/shop/payouts/quote?country=US", who=SHOP, strangers=not_seller, good=lambda a: a.body["method"] == "wire" and a.body["can_request"] is False, wrong=[("no country", None, 422, "/v1/apps/shop/payouts/quote"), ("country", None, 422, "/v1/apps/shop/payouts/quote?country=India")])
 poor = call("POST", "/v1/apps/shop/payouts", DETAILS, SHOP)
 check("A payout below the least amount is refused", poor.code == "below_minimum", poor.code)

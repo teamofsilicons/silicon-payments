@@ -502,11 +502,19 @@ fn payout_terms((pending, available, _): (i64, i64, i64), country: &str, rate: f
 async fn payout_quote(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String>, Query(q): Q) -> Result<Json<Value>> {
     caller(&app, &h, &app_id, Some("test")).await?;
     let stored: Option<String> = sqlx::query_scalar("SELECT payout_country FROM sellers WHERE app_id=$1").bind(&app_id).fetch_one(&app.db).await?;
-    let country = q.get("country").cloned().or(stored).ok_or_else(|| invalid("country is required until payout details are saved: where the seller's bank account is, like IN or US."))?;
-    Ok(Json(quote_payout(&app, &app_id, &country.to_ascii_uppercase()).await?))
+    let country = match (q.get("country").filter(|c| !c.is_empty()), stored) {
+        (Some(asked), _) => bank_country(asked)?,
+        (None, Some(stored)) => stored,
+        (None, None) => return Err(invalid("country is required until payout details are saved: where the seller's bank account is, like IN or US.")),
+    };
+    Ok(Json(quote_payout(&app, &app_id, &country).await?))
+}
+/// Everything that isn't IN is paid by wire, so what isn't a country at all must not pass for one.
+fn bank_country(country: &str) -> Result<String> {
+    api::country_of(Some(country)).map_err(|_| invalid("country must be the two letter code of the country the bank account is in, like IN or US."))
 }
 fn details_of(body: &Value) -> Result<(Value, String)> {
-    let country = string(body, "country")?.to_ascii_uppercase();
+    let country = bank_country(string(body, "country")?)?;
     let bank = &body["bank"];
     let mut needed = vec!["account_number"];
     needed.push(if country == "IN" { "ifsc" } else { "swift" });
@@ -570,7 +578,7 @@ async fn request_payout(State(app): State<App>, h: HeaderMap, Path(app_id): Path
     let authors = author_uuids(&app, &app_id).await?;
     // Today's rate can come from another service, so it is asked for before anything is locked.
     let stored: Option<String> = sqlx::query_scalar("SELECT payout_country FROM sellers WHERE app_id=$1").bind(&app_id).fetch_one(&app.db).await?;
-    let to = if body.get("legal_name").is_some() { body["country"].as_str().unwrap_or_default().to_ascii_uppercase() } else { stored.unwrap_or_default() };
+    let to = if body.get("legal_name").is_some() { bank_country(string(&body, "country")?)? } else { stored.unwrap_or_default() };
     let rate = app.fx(money::payout_cost(&to).2).await?;
     let mut tx = app.db.begin().await?;
     // Only when asking for the first payout do we ask for their details; they are kept for the next one.

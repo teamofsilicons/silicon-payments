@@ -146,7 +146,7 @@ async fn quote(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Json
     let country = country_of(q.get("country").map(String::as_str))?;
     Ok(Json(price(&app, cents, &country).await?))
 }
-fn country_of(country: Option<&str>) -> Result<String> {
+pub fn country_of(country: Option<&str>) -> Result<String> {
     country
         .map(|c| c.trim().to_ascii_uppercase())
         .filter(|c| c.len() == 2 && c.chars().all(|ch| ch.is_ascii_alphabetic()))
