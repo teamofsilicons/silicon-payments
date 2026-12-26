@@ -439,8 +439,13 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
     let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else {
         return invalid("The request body is too large.").into_response();
     };
-    if serde_json::from_slice(&bytes).is_ok_and(|v: Value| !can_be_saved(&v)) {
+    let sent: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    if !can_be_saved(&sent) {
         return invalid(format!("A text can have at most {LONGEST_TEXT} characters, and no NUL character.")).into_response();
+    }
+    // Left out it means live, so anything else that isn't a text must never pass for left out.
+    if !(sent["mode"].is_null() || sent["mode"].is_string()) {
+        return invalid("mode must be 'live' or 'test'.").into_response();
     }
     let request = hash(&format!("{} {path} {}", parts.method, String::from_utf8_lossy(&bytes)));
     let life = app.life.clone();

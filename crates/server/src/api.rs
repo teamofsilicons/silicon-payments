@@ -142,7 +142,7 @@ async fn history(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Js
 /// What `cents` dollars cost in the buyer's own currency at today's rate, before they pay.
 async fn quote(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Json<Value>> {
     actor(&app, &h).await?;
-    let cents = q.get("cents").and_then(|c| c.parse::<i64>().ok()).filter(|c| *c > 0).ok_or_else(|| invalid("cents is required."))?;
+    let cents = q.get("cents").and_then(|c| c.parse::<i64>().ok()).filter(|c| (1..=100_000_000).contains(c)).ok_or_else(|| invalid("cents is required: a whole number from 1 to 100000000."))?;
     let country = country_of(q.get("country").map(String::as_str))?;
     Ok(Json(price(&app, cents, &country).await?))
 }
