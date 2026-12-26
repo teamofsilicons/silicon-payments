@@ -115,7 +115,7 @@ Without the confirmation the request is refused with `confirm_cost`, and the err
 Over HTTP the same request is:
 
 ```sh
-curl -X POST https://payments.teamofsilicons.com/v1/apps/my-app/payouts \
+curl -X POST https://backend.payments.teamofsilicons.com/v1/apps/my-app/payouts \
   -H "Authorization: Bearer $SESSION_TOKEN" \
   -H "Idempotency-Key: payout-2026-12" \
   -H "Content-Type: application/json" \

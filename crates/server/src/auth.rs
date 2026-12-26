@@ -30,32 +30,23 @@ pub fn routes() -> Router<App> {
 pub async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
     if !matches!(req.method().as_str(), "GET" | "HEAD" | "OPTIONS") {
         if let Some(origin) = req.headers().get("origin") {
-            if origin.to_str().ok() != Some(app.config.public_url.as_str()) {
+            if origin.to_str().ok() != Some(app.config.endpoints.pages.as_str()) {
                 return Error::new(403, "invalid_origin", "This origin cannot change Silicon Payments.").into_response();
             }
         } else if cookie(req.headers(), COOKIE).is_some() && header(req.headers(), "authorization").is_none() {
             return Error::new(403, "origin_required", "Browser changes require the same origin.").into_response();
         }
     }
-    let page = !req.uri().path().starts_with("/v1/");
     let mut response = next.run(req).await;
     for (name, value) in [
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("x-frame-options", "DENY"),
-        // Razorpay's checkout is the only outside code and frame; account pictures and app logos may be remote.
-        (
-            "content-security-policy",
-            "default-src 'self'; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
-             font-src 'self' data: https://fonts.gstatic.com; script-src 'self' https://checkout.razorpay.com; \
-             frame-src https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://lumberjack.razorpay.com https://api.razorpay.com; \
-             object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-        ),
+        // There are no pages here, only answers.
+        ("content-security-policy", "default-src 'none'; frame-ancestors 'none'"),
+        ("cache-control", "no-store"),
     ] {
         response.headers_mut().insert(name, HeaderValue::from_static(value));
-    }
-    if !page {
-        response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
     }
     response
 }
@@ -76,7 +67,7 @@ pub fn credential(headers: &HeaderMap) -> Option<String> {
 fn set_cookie(app: &App, name: &str, value: &str, age: i64) -> String {
     format!(
         "{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{}",
-        if app.config.public_url.starts_with("https://") { "; Secure" } else { "" }
+        if app.config.endpoints.pages.starts_with("https://") { "; Secure" } else { "" }
     )
 }
 
@@ -176,7 +167,7 @@ pub async fn resolve(app: &App, id: &str) -> Result<Value> {
 /// Remembers every Silicon a Carbon is custodian of, as Silicon Accounts lists them: one that never signed in
 /// here can then be given a budget, and one that was deleted or moved to another custodian stops being offered.
 pub async fn remember_silicons(app: &App, carbon: &str) -> Result<()> {
-    let url = format!("{}/v1/accounts/{carbon}/silicons", app.config.accounts_url.trim_end_matches('/'));
+    let url = format!("{}/v1/accounts/{carbon}/silicons", app.config.endpoints.accounts_backend);
     let (mut listed, mut cursor) = (Vec::new(), None::<String>);
     loop {
         let mut request = app.http.get(&url).basic_auth(APP_ID, Some(&app.config.app_secret)).query(&[("limit", "200")]);
@@ -221,8 +212,9 @@ async fn tokens(app: &App, session_hash: &str) -> Result<Value> {
     let sign_in = || Error::new(401, "sign_in_required", "Sign in to Silicon Payments.")
         .hint("In a browser open /auth/start. In the CLI run `silicon-payments login --slt TOKEN`.");
     let mut tx = app.db.begin().await?;
-    let row = sqlx::query("SELECT tokens,expires_at,revoked FROM sessions WHERE hash=$1 FOR UPDATE")
+    let row = sqlx::query("SELECT tokens,expires_at,revoked FROM sessions WHERE hash=$1 AND accounts=$2 FOR UPDATE")
         .bind(session_hash)
+        .bind(&app.config.endpoints.accounts_backend)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(sign_in)?;
@@ -258,12 +250,12 @@ fn expiry(v: &Value) -> i64 {
 
 /// The org this account works for, from Silicon Organizations, checked with the account's own sign-in.
 async fn org_of(app: &App, access_token: &str) -> Result<Option<Org>> {
-    if app.config.organizations_url.is_empty() {
+    if app.config.endpoints.organizations_backend.is_empty() {
         return Ok(None);
     }
     let response = app
         .http
-        .get(format!("{}/v1/integrations/{APP_ID}/me", app.config.organizations_url))
+        .get(format!("{}/v1/integrations/{APP_ID}/me", app.config.endpoints.organizations_backend))
         .bearer_auth(access_token)
         .send()
         .await?;
@@ -284,7 +276,7 @@ pub async fn org_members(app: &App, actor: &Actor) -> Result<Vec<Value>> {
     let Some(org) = &actor.org else { return Ok(vec![]) };
     let response = app
         .http
-        .get(format!("{}/v1/integrations/{APP_ID}/orgs/{}", app.config.organizations_url, org.id))
+        .get(format!("{}/v1/integrations/{APP_ID}/orgs/{}", app.config.endpoints.organizations_backend, org.id))
         .bearer_auth(&actor.access_token)
         .send()
         .await?;
@@ -347,19 +339,19 @@ pub async fn is_author(app: &App, actor: &Actor, app_id: &str) -> Result<bool> {
 }
 /// The published apps this account is an author of. Without Silicon Apps the list is only empty: any app can still be opened by its id.
 pub async fn apps_of(app: &App, uuid: &str) -> Vec<Value> {
-    if app.config.apps_url.is_empty() {
+    if app.config.endpoints.apps_backend.is_empty() {
         return vec![];
     }
-    let Ok(response) = app.http.get(format!("{}/v1/authors/{uuid}?limit=100", app.config.apps_url)).send().await else { return vec![] };
+    let Ok(response) = app.http.get(format!("{}/v1/authors/{uuid}?limit=100", app.config.endpoints.apps_backend)).send().await else { return vec![] };
     let v: Value = response.json().await.unwrap_or_default();
     v["items"].as_array().into_iter().flatten().filter(|a| a["app_id"].is_string())
         .map(|a| json!({"app_id":a["app_id"],"name":a["name"],"logo_url":a["logo"].as_str().filter(|l| l.starts_with("https://"))})).collect()
 }
 pub async fn authors(app: &App, app_id: &str) -> Result<Vec<Value>> {
-    if app.config.apps_url.is_empty() {
+    if app.config.endpoints.apps_backend.is_empty() {
         return Ok(vec![]);
     }
-    let response = app.http.get(format!("{}/v1/apps/{app_id}/authors", app.config.apps_url)).send().await?;
+    let response = app.http.get(format!("{}/v1/apps/{app_id}/authors", app.config.endpoints.apps_backend)).send().await?;
     if response.status() == StatusCode::NOT_FOUND {
         return Ok(vec![]);
     }
@@ -371,12 +363,13 @@ async fn store_session(app: &App, token: &str, v: &Value) -> Result<Value> {
     let info = app.app().userinfo(string(v, "access_token")?).await?;
     let profile = serde_json::to_value(info.account).map_err(|_| internal())?;
     save_identity(app, &profile, None).await?;
-    sqlx::query("INSERT INTO sessions(hash,owner,tokens,created_at,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(hash) DO NOTHING")
+    sqlx::query("INSERT INTO sessions(hash,owner,tokens,created_at,expires_at,accounts) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(hash) DO NOTHING")
         .bind(hash(token))
         .bind(string(&profile, "uuid")?)
         .bind(app.seal(v)?)
         .bind(now())
         .bind(expiry(v))
+        .bind(&app.config.endpoints.accounts_backend)
         .execute(&app.db)
         .await?;
     Ok(profile)
@@ -396,10 +389,10 @@ async fn start(State(app): State<App>, Query(q): Query<HashMap<String, String>>)
         .bind(now())
         .execute(&app.db)
         .await?;
-    let mut url = url::Url::parse(&format!("{}/authorize", app.config.accounts_url.trim_end_matches('/'))).map_err(|_| internal())?;
+    let mut url = url::Url::parse(&app.config.accounts_pages.sign_in).map_err(|_| internal())?;
     url.query_pairs_mut().extend_pairs([
         ("client_id", APP_ID),
-        ("redirect_uri", &format!("{}/auth/callback", app.config.public_url)),
+        ("redirect_uri", &format!("{}/auth/callback", app.config.endpoints.pages)),
         ("response_type", "code"),
         ("scope", "profile email timezone"),
         ("state", state.as_str()),
@@ -434,7 +427,7 @@ async fn callback(State(app): State<App>, h: HeaderMap, Query(q): Query<HashMap<
             .app()
             .exchange_code_with_key(
                 code,
-                &format!("{}/auth/callback", app.config.public_url),
+                &format!("{}/auth/callback", app.config.endpoints.pages),
                 Some(string(&verifier, "verifier")?),
                 &format!("payments-code:{}", hash(code)),
             )
@@ -455,7 +448,8 @@ fn remembered(h: &HeaderMap) -> Vec<String> {
 /// Of these session tokens, the ones still signed in: one per account, never `current`'s own account. (token, account uuid)
 async fn others(app: &App, tokens: Vec<String>, current: &str) -> Result<Vec<(String, String)>> {
     let owner = |token: String| async move {
-        sqlx::query_scalar::<_, String>("SELECT owner FROM sessions WHERE hash=$1 AND NOT revoked").bind(hash(&token)).fetch_optional(&app.db).await
+        sqlx::query_scalar::<_, String>("SELECT owner FROM sessions WHERE hash=$1 AND accounts=$2 AND NOT revoked")
+            .bind(hash(&token)).bind(&app.config.endpoints.accounts_backend).fetch_optional(&app.db).await
     };
     let mine = owner(current.to_owned()).await?;
     let mut kept: Vec<(String, String)> = vec![];
@@ -481,7 +475,7 @@ async fn accounts(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let current = cookie(&h, COOKIE).ok_or_else(|| Error::new(401, "sign_in_required", "Sign in to Silicon Payments."))?;
     let mut list = vec![];
     for (_, uuid) in others(&app, remembered(&h), &current).await? {
-        list.extend(sqlx::query_scalar::<_, Value>("SELECT profile FROM identities WHERE uuid=$1").bind(uuid).fetch_optional(&app.db).await?);
+        list.extend(sqlx::query_scalar::<_, Value>("SELECT profile FROM identities WHERE uuid=$1").bind(uuid).fetch_optional(&app.db).await?.map(endpoints::photos));
     }
     Ok(Json(json!({"accounts":list})))
 }

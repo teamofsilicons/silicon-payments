@@ -13,7 +13,7 @@ silicon-payments products my-app create --name "Pro plan" --price 10 --monthly
 Use `--yearly` for a yearly one. Over HTTP it is the same call as any product, with two more fields:
 
 ```sh
-curl -X POST https://payments.teamofsilicons.com/v1/apps/my-app/products \
+curl -X POST https://backend.payments.teamofsilicons.com/v1/apps/my-app/products \
   -H "Authorization: Proof $PROOF_TOKEN" \
   -H "Idempotency-Key: product-pro-monthly" \
   -H "Content-Type: application/json" \
@@ -78,7 +78,7 @@ Each renewal is a normal sale. It pays the same [fee](fees.md) as any other sale
 In test mode you do not have to wait for the day. This renews a test subscription now:
 
 ```sh
-curl -X POST https://payments.teamofsilicons.com/v1/apps/my-app/subscriptions/sub_.../renew \
+curl -X POST https://backend.payments.teamofsilicons.com/v1/apps/my-app/subscriptions/sub_.../renew \
   -H "Authorization: Proof $PROOF_TOKEN" \
   -H "Idempotency-Key: try-a-renewal-1" \
   -H "Content-Type: application/json" \

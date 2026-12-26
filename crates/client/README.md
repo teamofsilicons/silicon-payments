@@ -29,7 +29,7 @@ This also compiles the examples in the documentation.
 
 ## Settings and addresses
 
-It reads no settings. You pass the address of the server; `DEFAULT_URL` in `src/lib.rs` is the hosted one. Only `https` is accepted, except for localhost.
+It reads no settings. You pass the address of the server; `BACKEND_URL` in `src/endpoints.rs` is the hosted one. Only `https` is accepted, except for localhost.
 
 ## Where data is kept
 

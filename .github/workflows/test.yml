@@ -91,16 +91,22 @@ jobs:
           # Nothing listens on port 9, so no outside service can be reached. No Razorpay key is set either.
           PAYMENTS_RAZORPAY_URL: http://127.0.0.1:9
           PAYMENTS_FX_URL: http://127.0.0.1:9
-          PAYMENTS_ACCOUNTS_URL: http://127.0.0.1:9
-          PAYMENTS_ORGANIZATIONS_URL: http://127.0.0.1:9
-          PAYMENTS_APPS_URL: http://127.0.0.1:9
-          PAYMENTS_TING_URL: http://127.0.0.1:9
+          # Not our own Accounts, so Organizations, Apps and Ting are off as well.
+          SILICON_ACCOUNTS_BACKEND_URL: http://127.0.0.1:8849
         run: |
           # Throwaway values, made for this run only.
           PAYMENTS_ENCRYPTION_KEY=$(openssl rand -base64 32)
           PAYMENTS_APP_SECRET=$(openssl rand -hex 32)
           export PAYMENTS_ENCRYPTION_KEY PAYMENTS_APP_SECRET
           api=http://127.0.0.1:8860
+
+          # The server asks Accounts where people sign in before it starts. One file is enough to answer that.
+          accounts="$RUNNER_TEMP/accounts"
+          mkdir -p "$accounts/.well-known"
+          echo '{"issuer":"https://accounts.example.com","authorization_endpoint":"https://accounts.example.com/authorize","token_endpoint":"http://127.0.0.1:8849/v1/oauth/token","jwks_uri":"http://127.0.0.1:8849/.well-known/jwks.json"}' > "$accounts/.well-known/openid-configuration"
+          python3 -m http.server 8849 --bind 127.0.0.1 --directory "$accounts" &
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8849/.well-known/openid-configuration; echo
+
           sql() { psql -h 127.0.0.1 -U postgres -d payments -Atc "$1"; }
 
           tables=$(sql "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")

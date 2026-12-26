@@ -1,6 +1,7 @@
 mod admin;
 mod api;
 mod auth;
+mod endpoints;
 mod ledger;
 mod money;
 mod notify;
@@ -29,7 +30,6 @@ use std::sync::{
     Arc,
     atomic::{AtomicI64, Ordering},
 };
-use tower_http::services::{ServeDir, ServeFile};
 
 pub const APP_ID: &str = "silicon-payments";
 pub type Result<T> = std::result::Result<T, Error>;
@@ -44,11 +44,8 @@ pub struct App {
 }
 pub struct Config {
     app_secret: String,
-    public_url: String,
-    accounts_url: String,
-    organizations_url: String,
-    apps_url: String,
-    ting_url: String,
+    endpoints: endpoints::Endpoints,
+    accounts_pages: endpoints::AccountsPages,
     postmark_token: String,
     environment: String,
     delivery: String,
@@ -203,13 +200,15 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let key = STANDARD.decode(std::env::var("PAYMENTS_ENCRYPTION_KEY")?)?;
     anyhow::ensure!(key.len() == 32, "PAYMENTS_ENCRYPTION_KEY must encode 32 bytes");
+    let endpoints = endpoints::Endpoints::read(|name| std::env::var(name).ok())?;
+    let accounts = AccountsClient::builder()
+        .base_url(&endpoints.accounts_backend)
+        .allow_insecure_http(endpoints.accounts_backend.starts_with("http://"))
+        .build()?;
     let cfg = Config {
+        accounts_pages: endpoints::AccountsPages::of(&accounts, &endpoints.accounts_backend).await?,
+        endpoints,
         app_secret: std::env::var("PAYMENTS_APP_SECRET")?,
-        public_url: env("PAYMENTS_PUBLIC_URL", "http://localhost:8860").trim_end_matches('/').into(),
-        accounts_url: env("PAYMENTS_ACCOUNTS_URL", "https://accounts.teamofsilicons.com"),
-        organizations_url: env("PAYMENTS_ORGANIZATIONS_URL", "").trim_end_matches('/').into(),
-        apps_url: env("PAYMENTS_APPS_URL", "").trim_end_matches('/').into(),
-        ting_url: env("PAYMENTS_TING_URL", "https://backend.ting.teamofsilicons.com"),
         postmark_token: env("PAYMENTS_POSTMARK_TOKEN", ""),
         environment: env("PAYMENTS_ENVIRONMENT", "development"),
         delivery: env("PAYMENTS_DELIVERY", "live"),
@@ -226,7 +225,7 @@ async fn main() -> anyhow::Result<()> {
     };
     if cfg.environment == "production" {
         anyhow::ensure!(
-            cfg.public_url.starts_with("https://") && cfg.accounts_url.starts_with("https://") && cfg.delivery == "live",
+            cfg.endpoints.pages.starts_with("https://") && cfg.endpoints.accounts_backend.starts_with("https://") && cfg.delivery == "live",
             "production needs https URLs and PAYMENTS_DELIVERY=live"
         );
         anyhow::ensure!(
@@ -240,17 +239,14 @@ async fn main() -> anyhow::Result<()> {
         .await?;
     sqlx::migrate!("../../migrations").run(&db).await?;
     let app = App {
-        accounts: AccountsClient::builder()
-            .base_url(&cfg.accounts_url)
-            .allow_insecure_http(cfg.environment != "production")
-            .build()?,
+        accounts,
         http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?,
         db,
         config: Arc::new(cfg),
     };
     tokio::spawn(worker::run(app.clone()));
-    let web = env("PAYMENTS_WEB_DIR", "web/dist");
-    let not_found = || async { Error::new(404, "not_found", "This API endpoint does not exist.").hint("See /docs/api.") };
+    let docs = format!("See {}/docs/api.", app.config.endpoints.pages);
+    let not_found = move || std::future::ready(Error::new(404, "not_found", "This API endpoint does not exist.").hint(docs));
     let router = Router::new()
         .route("/healthz", get(health))
         .route("/readyz", get(health))
@@ -262,12 +258,9 @@ async fn main() -> anyhow::Result<()> {
         .merge(api::routes())
         .merge(seller::routes())
         .merge(admin::routes())
-        .route("/v1/{*path}", axum::routing::any(not_found))
-        .route("/auth/{*path}", axum::routing::any(not_found))
+        .fallback(not_found)
         .layer(axum::middleware::from_fn_with_state(app.clone(), idempotent))
         .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
-        // Client-side routes such as /checkout/chk_… are pages, not missing files.
-        .fallback_service(ServeDir::new(&web).fallback(ServeFile::new(format!("{web}/index.html"))))
         .layer(axum::middleware::from_fn_with_state(app.clone(), auth::protect))
         .with_state(app);
     let listener = tokio::net::TcpListener::bind(env("PAYMENTS_BIND", "127.0.0.1:8860")).await?;
@@ -374,8 +367,9 @@ async fn health(State(app): State<App>) -> Result<Json<Value>> {
     Ok(Json(json!({"ready":true,"service":APP_ID,"version":env!("CARGO_PKG_VERSION")})))
 }
 async fn meta(State(app): State<App>) -> Json<Value> {
-    Json(json!({"app_id":APP_ID,"accounts_url":app.config.accounts_url,"public_url":app.config.public_url,
-        "version":env!("CARGO_PKG_VERSION"),"docs_url":format!("{}/docs",app.config.public_url),
+    let e = &app.config.endpoints;
+    Json(json!({"app_id":APP_ID,"backend_url":e.backend,"public_url":e.pages,"accounts_url":app.config.accounts_pages.site,
+        "developers_url":Some(&e.developers).filter(|u| !u.is_empty()),"version":env!("CARGO_PKG_VERSION"),"docs_url":format!("{}/docs",e.pages),
         "razorpay_key_id":app.config.rzp_key_id,"telemetry":false}))
 }
 fn dev_only(app: &App) -> Result<()> {

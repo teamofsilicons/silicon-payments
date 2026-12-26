@@ -1,5 +1,6 @@
-// Talking to the Silicon Payments server, the address bar, and how money and dates are written.
+// Talking to the Silicon Payments server through the site's own server code, the address bar, and how money and dates are written.
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { ACCOUNTS_URL, DEVELOPERS_URL, PAYMENTS_BACKEND_URL } from "../endpoints";
 
 export class ApiError extends Error {
   constructor(
@@ -22,7 +23,7 @@ export async function api<T = any>(path: string, method = "GET", body?: unknown,
     headers["idempotency-key"] = key ?? crypto.randomUUID();
     init.body = JSON.stringify(body ?? {});
   }
-  const response = await fetch(path, init);
+  const response = await fetch(`/api${path}`, init);
   const text = await response.text();
   let value: any = null;
   try {
@@ -92,6 +93,16 @@ window.addEventListener("popstate", () => {
   };
   requestAnimationFrame(settle);
 });
+/** Other addresses to show, as the server names them. `developers` is empty where there is no such site. */
+export function useLinks() {
+  const meta = useLoad<{ accounts_url?: string; developers_url?: string | null; backend_url?: string }>("/v1/meta").data;
+  return {
+    accounts: meta?.accounts_url ?? ACCOUNTS_URL,
+    developers: meta?.developers_url === null ? "" : meta?.developers_url ?? DEVELOPERS_URL,
+    backend: meta?.backend_url ?? PAYMENTS_BACKEND_URL,
+  };
+}
+
 export function navigate(href: string, replace = false) {
   if (href === location.pathname + location.search) return;
   if (!replace) history.replaceState({ top: scroller().scrollTop }, "");

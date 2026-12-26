@@ -15,7 +15,7 @@ import { ToastStack, ToastStackProvider, useToastStack } from "@teamofsilicons/s
 import "allo-font/allo.css";
 import "@teamofsilicons/silicon-ui/styles.css";
 import "./styles.css";
-import { CHANGED, api, navigate, setMode, signIn, useLoad, useMode, usePath, type Mode } from "./api";
+import { CHANGED, api, navigate, setMode, signIn, useLinks, useLoad, useMode, usePath, type Mode } from "./api";
 import { AddMoney, Budgets, FinishTopUp, History, Org, PaymentPage, Payments, Requests, Subscriptions } from "./account";
 import { Admin } from "./admin";
 import { Checkout } from "./checkout";
@@ -35,8 +35,6 @@ export type Me = {
   admin: boolean;
 };
 
-const ACCOUNTS = "https://accounts.teamofsilicons.com";
-const DEVELOPERS = "https://developers.teamofsilicons.com";
 /** Silicon Accounts' account chooser: it lists the person's own and work accounts. */
 const ADD_ACCOUNT = "/auth/start?prompt=select_account";
 
@@ -57,6 +55,7 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
   }, [requests.reload]);
   const others = useLoad<{ accounts: Account[] }>("/v1/auth/accounts").data?.accounts ?? [];
   const waiting = requests.data?.items.length ?? 0;
+  const links = useLinks();
   const at = (href: string) => (href === "/" ? path === "/" || path.startsWith("/add-money") : path === href || path.startsWith(`${href}/`));
 
   // One list for the sidebar and the search palette, so they can never disagree.
@@ -103,9 +102,9 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
     { id: ADD_ACCOUNT, label: "Add Another Account", description: "A personal or a work account", group: "Accounts", icon: <UserRoundPlus size={16} />, keywords: ["sign in", "org", "work"] },
     { id: "sign-out", label: "Sign Out", description: "Sign this browser out of Silicon Payments", group: "Accounts", icon: <LogOut size={16} />, keywords: ["logout", "log out"] },
     { id: "/docs", label: "Docs", description: "How Silicon Payments works", group: "Other sites", icon: <BookOpen size={16} />, keywords: ["help", "guide", "api"] },
-    { id: DEVELOPERS, label: "Developers", description: "Add payments to an app", group: "Other sites", icon: <Code2 size={16} />, keywords: ["build", "apps", "sell"] },
+    ...(links.developers ? [{ id: links.developers, label: "Developers", description: "Add payments to an app", group: "Other sites", icon: <Code2 size={16} />, keywords: ["build", "apps", "sell"] }] : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- places and others are rebuilt every render from these
-  ], [path, mode, waiting, others.length, me.account.uuid]);
+  ], [path, mode, waiting, others.length, me.account.uuid, links.developers]);
   const run = ({ id }: CommandItem) => {
     if (id === "mode") setMode(mode === "test" ? "live" : "test");
     else if (id === "sign-out") void signOut();
@@ -125,7 +124,7 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
         ))}
         <AccountMenuSeparator />
         <AccountMenuItem href={ADD_ACCOUNT} icon={<UserRoundPlus size={16} />}>Add Another Account</AccountMenuItem>
-        <AccountMenuItem href={`${ACCOUNTS}/linked-accounts`} target="_blank" rel="noreferrer" icon={<UsersRound size={16} />}>Your Accounts</AccountMenuItem>
+        <AccountMenuItem href={`${links.accounts}/linked-accounts`} target="_blank" rel="noreferrer" icon={<UsersRound size={16} />}>Your Accounts</AccountMenuItem>
         <AccountMenuItem onClick={signOut} icon={<LogOut size={16} />}>Sign Out</AccountMenuItem>
       </AccountMenu>
     </div>
@@ -144,7 +143,7 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
       commandsPlaceholder="Search pages and actions"
       links={
         <>
-          <ButtonLink href={DEVELOPERS} variant="soft" size="xs" target="_blank" rel="noreferrer">Developers</ButtonLink>
+          {links.developers ? <ButtonLink href={links.developers} variant="soft" size="xs" target="_blank" rel="noreferrer">Developers</ButtonLink> : null}
           <ButtonLink href="/docs" variant="soft" size="xs">Docs</ButtonLink>
         </>
       }
@@ -202,7 +201,7 @@ function App() {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!link || link.target || link.origin !== location.origin || link.hasAttribute("download")) return;
-      if (link.pathname.startsWith("/auth/") || link.pathname.startsWith("/v1/")) return;
+      if (link.pathname.startsWith("/auth/")) return;
       // The browser itself goes to a part of the page that is open.
       if (link.hash && link.pathname + link.search === location.pathname + location.search) return;
       event.preventDefault();

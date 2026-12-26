@@ -17,7 +17,8 @@ import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SITE, MESSAGING, API = "http://localhost:8850", "http://localhost:8852", "http://localhost:8860"
+# SITE is Silicon Accounts' own, PAGES is Silicon Payments': the server only takes a browser's change from there.
+SITE, MESSAGING, API, PAGES = "http://localhost:8850", "http://localhost:8852", "http://localhost:8860", "http://localhost:8861"
 RUNTIME = json.loads((ROOT / ".dev/runtime.json").read_text())
 ENV = dict(line.split("=", 1) for line in (ROOT / ".env").read_text().splitlines() if "=" in line and not line.startswith("#"))
 KEY_ID, KEY_SECRET = ENV["RAZORPAY_KEY_ID"], ENV["RAZORPAY_KEY_SECRET"]

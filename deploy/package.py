@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Package the native ARM64 API and the built site for deploy/install.py.
+"""Package the native ARM64 API for deploy/install.py. The site is not in it: Vercel serves that.
 
     cargo zigbuild --release --target aarch64-unknown-linux-gnu.2.34 -p silicon-payments-server --bin payments-api
-    (cd web && pnpm exec vite build)
     python3 deploy/package.py /path/to/caddy_2.11.7_linux_arm64.tar.gz
 """
 import hashlib, json, shutil, sys, tarfile
@@ -13,7 +12,6 @@ out = root / "artifacts/production"; bundle = out / "bundle"
 if bundle.exists(): shutil.rmtree(bundle)
 (bundle / "bin").mkdir(parents=True)
 shutil.copy2(root / "target/aarch64-unknown-linux-gnu/release/payments-api", bundle / "bin/payments-api")
-shutil.copytree(root / "web/dist", bundle / "web")
 with tarfile.open(sys.argv[1]) as archive:
     archive.extract("caddy", bundle / "bin", filter="data")
 shutil.copy2(root / "deploy/install.py", bundle / "install.py")

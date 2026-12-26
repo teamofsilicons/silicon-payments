@@ -322,7 +322,7 @@ async fn create_checkout(State(app): State<App>, h: HeaderMap, Path(app_id): Pat
         .bind(if body["metadata"].is_object() { body["metadata"].clone() } else { json!({}) })
         .bind(now()).bind(now() + DAY)
         .fetch_one(&app.db).await?;
-    Ok(Json(json!({"checkout":checkout,"url":format!("{}/checkout/{id}", app.config.public_url),
+    Ok(Json(json!({"checkout":checkout,"url":format!("{}/checkout/{id}", app.config.endpoints.pages),
         "for_silicons":format!("silicon-payments pay {id}"),"expires_in_seconds":DAY})))
 }
 async fn checkouts(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String>, Query(q): Q) -> Result<Json<Value>> {

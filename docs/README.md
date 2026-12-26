@@ -33,7 +33,7 @@ Read these when you have to make a judgement and want the reasons.
 ## Five facts to keep in mind
 
 - Amounts are US dollars. The API uses whole cents in fields named `cents` or ending in `_cents`. `1250` is $12.50. There are no fractions of a cent.
-- The service is at `https://payments.teamofsilicons.com`. The API is under the same origin, at `/v1/...`. Local development runs at `http://localhost:8860`.
+- People open `https://payments.teamofsilicons.com`. Programs call the API at `https://backend.payments.teamofsilicons.com`, under `/v1/...`. In local development the site runs at `http://localhost:8861` and the API at `http://localhost:8860`.
 - There are two modes, `live` and `test`. Test mode is pretend money that never mixes with real money. An app can use test mode before it is approved. Every account also has a private [demo shop](api.md#your-demo-shop), to try buying and selling with pretend money.
 - Every change needs an `Idempotency-Key` header, so a retry never does the change twice. The CLI and the Rust package send one for you.
 - Errors are exact. Each has a stable `code`, a `message` that says what happened and why, and often a `hint` that says what to do. See [errors](errors.md).

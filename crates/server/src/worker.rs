@@ -413,12 +413,15 @@ async fn ting_proof(app: &App, scope: &str) -> Result<String> {
     Ok(proof["proof_token"].as_str().or(proof["token"].as_str()).ok_or_else(internal)?.to_owned())
 }
 async fn register_ting_types(app: &App) {
+    if app.config.endpoints.ting_backend.is_empty() {
+        return;
+    }
     let Ok(proof) = ting_proof(app, "types.manage").await else {
         tracing::warn!("Could not get a proof to register ting types; notifications will retry");
         return;
     };
     for (name, description) in notify::TYPES {
-        let _ = app.http.post(format!("{}/v1/apps/{APP_ID}/types", app.config.ting_url)).bearer_auth(&proof)
+        let _ = app.http.post(format!("{}/v1/apps/{APP_ID}/types", app.config.endpoints.ting_backend)).bearer_auth(&proof)
             .json(&json!({"type":format!("{APP_ID}.{name}"),"description":description,"schema":{"type":"object"}})).send().await;
     }
 }
@@ -435,18 +438,21 @@ async fn deliver_outbox(app: &App) -> Result<u64> {
     for row in &due {
         let (id, channel, recipient, kind, data): (i64, String, String, String, Value) = (row.get("id"), row.get("channel"), row.get("recipient"), row.get("type"), row.get("data"));
         let attempt: Result<bool> = async {
-            if channel == "ting" {
+            // Without Silicon Ting there is nobody to tell that way.
+            if channel == "ting" && app.config.endpoints.ting_backend.is_empty() {
+                Ok(true)
+            } else if channel == "ting" {
                 if proof.is_none() {
                     proof = Some(ting_proof(app, "tings.send").await?);
                 }
-                let r = app.http.post(format!("{}/v1/tings", app.config.ting_url)).bearer_auth(proof.as_deref().unwrap_or_default())
+                let r = app.http.post(format!("{}/v1/tings", app.config.endpoints.ting_backend)).bearer_auth(proof.as_deref().unwrap_or_default())
                     .json(&json!({"type":kind,"for":recipient,"key":hash(row.get("event_key")),"data":data,"metadata":{}})).send().await?;
                 let status = r.status();
                 // Someone who never turned on tings for Silicon Payments simply doesn't get one.
                 Ok(status.is_success() || matches!(status.as_u16(), 404 | 409) || (status.as_u16() == 403 && r.text().await?.contains("recipient_not_registered")))
             } else {
                 let summary = data["summary"].as_str().unwrap_or("Silicon Payments");
-                let text = format!("{summary}\n\n{}\n\n{}", data["message"].as_str().unwrap_or_default(), app.config.public_url);
+                let text = format!("{summary}\n\n{}\n\n{}", data["message"].as_str().unwrap_or_default(), app.config.endpoints.pages);
                 let r = app.http.post("https://api.postmarkapp.com/email").header("x-postmark-server-token", &app.config.postmark_token)
                     .json(&json!({"From":"Silicon Payments <payments@teamofsilicons.com>","To":recipient,"Subject":summary,"TextBody":text,"MessageStream":"outbound"})).send().await?;
                 Ok(r.status().is_success())

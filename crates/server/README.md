@@ -4,7 +4,7 @@ Last updated: 2026-12-26
 
 ## What this is
 
-The backend of Silicon Payments: one Rust program, `payments-api`, with the API, the ledger and the timed jobs. The website, the `silicon-payments` command, other apps' backends and Razorpay call it. All money and all data go through here.
+The backend of Silicon Payments: one Rust program, `payments-api`, with the API, the ledger and the timed jobs. The website's own server code, the `silicon-payments` command, other apps' backends and Razorpay call it. It has no pages. All money and all data go through here.
 
 ## How it works
 
@@ -41,16 +41,18 @@ python3 scripts/acceptance.py           # every rule, against the local stack an
 
 ## Settings and addresses
 
-All are environment variables, read in `main()` in `src/main.rs`. That is also where the default addresses are.
+All are environment variables, read when the server starts. `src/endpoints.rs` has every address and its default; the rest are read in `main()` in `src/main.rs`.
 
 | Setting | What it does |
 |---|---|
 | `PAYMENTS_ENCRYPTION_KEY` | 32 bytes in base64. Seals saved sign-ins, saved answers and payout details. Required. |
 | `PAYMENTS_APP_SECRET` | This app's secret at Silicon Accounts. Required. |
 | `PAYMENTS_DATABASE_URL`, `PAYMENTS_BIND` | The database, and where to listen |
-| `PAYMENTS_PUBLIC_URL` | The site's address. Browser changes are accepted only from it, and sign-in returns to it. |
-| `PAYMENTS_ACCOUNTS_URL`, `PAYMENTS_ORGANIZATIONS_URL`, `PAYMENTS_APPS_URL`, `PAYMENTS_TING_URL` | The other Silicon services |
-| `PAYMENTS_WEB_DIR` | The built website, which this server can also serve |
+| `SILICON_PAYMENTS_BACKEND_URL` | This server's own address |
+| `SILICON_PAYMENTS_URL` | The site's address. Browser changes are accepted only from it, and sign-in returns to it. |
+| `SILICON_ACCOUNTS_BACKEND_URL` | Silicon Accounts. The server asks it where people sign in. |
+| `SILICON_ORGANIZATIONS_BACKEND_URL`, `SILICON_APPS_BACKEND_URL`, `SILICON_TING_BACKEND_URL` | The other Silicon services. With another Accounts than ours they are off until you name them. |
+| `SILICON_DEVELOPERS_URL` | Where app authors manage their apps, as a link |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Razorpay |
 | `PAYMENTS_RAZORPAY_URL`, `PAYMENTS_FX_URL` | Razorpay's API and the exchange rates. Changed only by tests. |
 | `PAYMENTS_ENVIRONMENT` | `production` refuses to start without `https` addresses, live Razorpay keys and Razorpay's own address. The `/v1/dev/*` routes exist only outside production. |

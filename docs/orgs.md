@@ -74,7 +74,7 @@ The apps are app ids, separated by commas. A payment in an app the budget does n
 To go back to everywhere, send the scope over HTTP or with the Rust package:
 
 ```sh
-curl -X PUT https://payments.teamofsilicons.com/v1/budgets/c:asha \
+curl -X PUT https://backend.payments.teamofsilicons.com/v1/budgets/c:asha \
   -H "Authorization: Bearer $SESSION_TOKEN" \
   -H "Idempotency-Key: asha-scope-everywhere" \
   -H "Content-Type: application/json" \

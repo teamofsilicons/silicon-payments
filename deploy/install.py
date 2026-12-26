@@ -50,10 +50,13 @@ def install(a):
     if len(base64.b64decode(secret['PAYMENTS_ENCRYPTION_KEY']))!=32:raise ValueError('Invalid encryption key')
     db=urlsplit(secret['PAYMENTS_DATABASE_URL'])
     if db.scheme!='postgres' or db.hostname!='127.0.0.1' or db.path!='/payments' or db.username!='payments' or not db.password:raise ValueError('Expected dedicated loopback Payments database')
-    env={**secret,'PAYMENTS_BIND':'127.0.0.1:8860','PAYMENTS_PUBLIC_URL':'https://payments.teamofsilicons.com','PAYMENTS_WEB_DIR':'/opt/payments/current/web','PAYMENTS_ACCOUNTS_URL':'https://accounts.teamofsilicons.com','PAYMENTS_ORGANIZATIONS_URL':'https://organizations.teamofsilicons.com','PAYMENTS_APPS_URL':'https://apps.teamofsilicons.com','PAYMENTS_ENVIRONMENT':a.environment,'PAYMENTS_DELIVERY':'live','PAYMENTS_ADMINS':a.admins,'PAYMENTS_LOG':'info','RUST_LOG':'info'}
+    # Every address is the server's own default (crates/server/src/endpoints.rs).
+    env={**secret,'PAYMENTS_BIND':'127.0.0.1:8860','PAYMENTS_ENVIRONMENT':a.environment,'PAYMENTS_DELIVERY':'live','PAYMENTS_ADMINS':a.admins,'PAYMENTS_LOG':'info','RUST_LOG':'info'}
     def quote(value):
         if any(c in value for c in '\r\n\0'):raise ValueError('Invalid environment value')
         return '"'+value.replace('\\','\\\\').replace('"','\\"')+'"'
+    # An earlier release needs its own settings back (deploy/README.md).
+    if Path('/etc/payments/api.env').exists():write('/etc/payments/api.env.previous',Path('/etc/payments/api.env').read_text(),0o600)
     write('/etc/payments/api.env',''.join(k+'='+quote(v)+'\n' for k,v in env.items()),0o600)
     if not Path('/var/lib/pgsql/data/PG_VERSION').exists():run('postgresql-setup','--initdb')
     write('/var/lib/pgsql/data/pg_hba.conf','local all all peer\nhost all all 127.0.0.1/32 scram-sha-256\nhost all all ::1/128 scram-sha-256\n',0o600)
@@ -79,7 +82,7 @@ def install(a):
 def activate(a):
     run('install','-d','-m','755','/etc/payments-caddy')
     write('/etc/systemd/system/payments-api.service','''[Unit]
-Description=Silicon Payments API and frontend
+Description=Silicon Payments API
 After=network-online.target postgresql.service
 Wants=network-online.target
 [Service]

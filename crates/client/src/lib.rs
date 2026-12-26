@@ -13,9 +13,9 @@
 //! ```no_run
 //! # async fn demo(proof_token: &str) -> Result<(), silicon_payments_client::Error> {
 //! use serde_json::json;
-//! use silicon_payments_client::Client;
+//! use silicon_payments_client::{BACKEND_URL, Client};
 //!
-//! let payments = Client::new("https://payments.teamofsilicons.com")?.proof(proof_token);
+//! let payments = Client::new(BACKEND_URL)?.proof(proof_token);
 //!
 //! // 1. Once: a product. Prices are in cents of dollars and never change (make a new product instead).
 //! let product = payments.create_product("my-app", &json!({"name": "100 credits", "cents": 400})).await?;
@@ -69,8 +69,8 @@
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), silicon_payments_client::Error> {
-//! use silicon_payments_client::Client;
-//! let me = Client::new("https://payments.teamofsilicons.com")?;
+//! use silicon_payments_client::{BACKEND_URL, Client};
+//! let me = Client::new(BACKEND_URL)?;
 //! let session = me.login("slt_…").await?; // a single-use token from `silicon-accounts login --app silicon-payments`
 //! let me = me.session(session["session_token"].as_str().unwrap());
 //! match me.pay("chk_…").await {
@@ -95,8 +95,10 @@ use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
 
+mod endpoints;
+pub use endpoints::{BACKEND_URL, PAGES_URL};
+
 pub const APP_ID: &str = "silicon-payments";
-pub const DEFAULT_URL: &str = "https://payments.teamofsilicons.com";
 
 /// What Silicon Payments said when it refused, or what went wrong reaching it.
 #[derive(Debug, Clone)]
@@ -141,10 +143,15 @@ pub struct Client {
 type Query<'a> = &'a [(&'a str, &'a str)];
 
 impl Client {
-    /// `base_url` is `https://payments.teamofsilicons.com` unless you run your own.
+    /// `base_url` is [`BACKEND_URL`] unless you run your own Silicon Payments.
     pub fn new(base_url: &str) -> Result<Self> {
         let base = base_url.trim_end_matches('/').to_owned();
-        if !(base.starts_with("https://") || base.starts_with("http://localhost") || base.starts_with("http://127.0.0.1")) {
+        let private = reqwest::Url::parse(&base).is_ok_and(|url| match url.scheme() {
+            "https" => true,
+            "http" => matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")),
+            _ => false,
+        });
+        if !private {
             return Err(Error { status: 0, code: "invalid_url".into(), message: format!("'{base_url}' is not an https:// URL."), hint: Some("Plain http is only accepted for localhost.".into()), data: Value::Null });
         }
         let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).user_agent(concat!("silicon-payments-client/", env!("CARGO_PKG_VERSION"))).build()?;
@@ -515,8 +522,9 @@ mod tests {
     }
     #[test]
     fn only_https_or_localhost() {
-        assert!(Client::new("https://payments.teamofsilicons.com/").is_ok());
+        assert!(Client::new(BACKEND_URL).is_ok());
         assert!(Client::new("http://localhost:8860").is_ok());
         assert!(Client::new("http://example.com").is_err());
+        assert!(Client::new("http://localhost.example.com").is_err());
     }
 }

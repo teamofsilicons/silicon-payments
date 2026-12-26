@@ -21,7 +21,7 @@
         "ACCOUNTS_API_URL=http://127.0.0.1:8849",
         "ACCOUNTS_PUBLIC_URL=http://localhost:8850",
         "DEVELOPER_PUBLIC_URL=http://localhost:8855",
-        "NEXT_PUBLIC_SILICON_PAYMENTS_URL=http://localhost:8860",
+        "NEXT_PUBLIC_SILICON_PAYMENTS_URL=http://localhost:8861",
         "pnpm",
         "-C",
         "/Users/codanium/Documents/silicon/silicon-accounts/developer",

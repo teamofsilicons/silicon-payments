@@ -285,7 +285,7 @@ async fn create_topup(State(app): State<App>, h: HeaderMap, Json(body): Json<Val
     let topup = ledger::topup_json(&mut tx, &id).await?;
     tx.commit().await?;
     Ok(Json(json!({"topup":for_buyer(topup),"paid":false,
-        "finish_url":format!("{}/add-money/{id}", app.config.public_url),
+        "finish_url":format!("{}/add-money/{id}", app.config.endpoints.pages),
         "razorpay":{"key":app.config.rzp_key_id,"order_id":order_id,"amount":paid_minor,"currency":currency,
             "name":"Silicon Payments","description":description,"customer_id":customer,"recurring":mandate.is_some(),
             "prefill":{"name":a.profile["display_name"],"email":a.email}},
@@ -587,7 +587,7 @@ async fn people(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Jso
     actor(&app, &h).await?;
     let ids: Vec<&str> = q.get("ids").map(|ids| ids.split(',').take(100).collect()).unwrap_or_default();
     let items: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',public_id,'uuid',uuid,'display_name',profile->>'display_name','pfp_url',profile->>'pfp_url') FROM identities WHERE public_id = ANY($1)").bind(&ids).fetch_all(&app.db).await?;
-    Ok(Json(json!({"items":items})))
+    Ok(Json(json!({"items":items.into_iter().map(endpoints::photos).collect::<Vec<_>>()})))
 }
 
 async fn budgets(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Json<Value>> {
@@ -636,6 +636,7 @@ async fn budgets(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Js
             .bind(&balance.owner_id).bind(&balance.id).bind(&balance.owner_kind).bind(&a.uuid).fetch_all(&mut *tx).await?,
     );
     tx.commit().await?;
+    let [items, without] = [items, without].map(|people| people.into_iter().map(endpoints::photos).collect::<Vec<_>>());
     Ok(Json(json!({"items":items,"without_budget":without,"balance_cents":balance.cents,
         "limits":{"max_payment_cents":balance.max_payment_cents,"approval_above_cents":balance.approval_above_cents,"allow_passing":balance.allow_passing}})))
 }
@@ -911,8 +912,8 @@ async fn get_checkout(State(app): State<App>, h: HeaderMap, Path(id): Path<Strin
     let mut out = json!({"checkout":c,"seller":seller::branding(&app, app_id).await?,
         "always_shown":{"sold_by":"Sold by Team of Silicons","paid_with":"Paid with your Silicon Balance"}});
     if c["kind"] == "subscription" {
-        out["mandate"] = json!(format!("By subscribing you agree that {} may be taken from your Silicon Balance every {}, without asking again, until you cancel. You can cancel at any time on payments.teamofsilicons.com; it then stays active until the end of the period already paid for.",
-            dollars(c["cents"].as_i64().unwrap_or(0)), c["period"].as_str().unwrap_or("month")));
+        out["mandate"] = json!(format!("By subscribing you agree that {} may be taken from your Silicon Balance every {}, without asking again, until you cancel. You can cancel at any time on {}; it then stays active until the end of the period already paid for.",
+            dollars(c["cents"].as_i64().unwrap_or(0)), c["period"].as_str().unwrap_or("month"), app.config.endpoints.pages.trim_start_matches("https://")));
     }
     match who {
         Ok(a) => {

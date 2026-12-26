@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-26
 
-Silicon Payments runs at https://payments.teamofsilicons.com since 2026-12-10, and **takes real money with live Razorpay keys since 2026-12-25**. The site is on Vercel; the API is on its own host at https://backend.payments.teamofsilicons.com, laid out the way Silicon Contacts is (`../silicon-contacts/deploy`). Vercel passes `/v1`, `/auth`, `/healthz` and `/readyz` on to the API (`web/vercel.json`), so the browser only ever talks to payments.teamofsilicons.com and cookies, sign-in and the CLI's address are unchanged.
+Silicon Payments runs at https://payments.teamofsilicons.com since 2026-12-10, and **takes real money with live Razorpay keys since 2026-12-25**. The site is on Vercel; the API is on its own host at https://backend.payments.teamofsilicons.com, laid out the way Silicon Contacts is (`../silicon-contacts/deploy`). Each serves only its own: the API has no pages, and the site has no API. The CLI and other apps call backend.payments.teamofsilicons.com. The browser only ever talks to payments.teamofsilicons.com: the site's own server code there (`web/server/site.ts`, one Vercel function) asks the API for what a page needs and for sign-in, so cookies and the return address stay on that name. It reads `SILICON_PAYMENTS_BACKEND_URL` on every request; nothing is set for our own.
 
 | What | Where |
 |---|---|
@@ -20,13 +20,12 @@ Silicon Payments runs at https://payments.teamofsilicons.com since 2026-12-10, a
 
 ## Release
 
-The site, from `web/`: `vercel build --prod --yes && vercel deploy --prebuilt --prod --yes`. It needs no API release unless the API changed too. If `vercel build` stops with "Cannot find native binding", its install step removed the bundler's part for this Mac: run `pnpm install --frozen-lockfile --force`, set `installCommand` in `vercel.json` to `true` for that one build, and put it back.
+The site, from `web/`: `vercel build --prod --yes && vercel deploy --prebuilt --prod --yes`. It needs no API release unless the API changed too. To see it first, run `vercel --yes` without `--prod`, but sign-in works only on payments.teamofsilicons.com. If `vercel build` stops with "Cannot find native binding", its install step removed the bundler's part for this Mac: run `pnpm install --frozen-lockfile --force`, set `installCommand` in `vercel.json` to `true` for that one build, and put it back.
 
 The API:
 
 ```sh
 cargo zigbuild --release --target aarch64-unknown-linux-gnu.2.34 -p silicon-payments-server --bin payments-api
-(cd web && pnpm exec vite build)
 python3 deploy/package.py ../silicon-accounts/.dev/production/caddy_2.11.7_linux_arm64.tar.gz   # Caddy's own release file
 aws s3 cp artifacts/production/REVISION.tar.gz s3://BUCKET/releases/ --profile silicon-deployment --region us-east-2
 ```
@@ -35,7 +34,7 @@ Then, through SSM on the host: download the archive, check its SHA-256, extract 
 
 The host keeps 6 hours of dumps; the bucket keeps 30 days, then up to 30 more as deleted versions.
 
-For a bad release, fix it and release again. The only earlier release that starts on this database is `a92d3841dd588166a19e422c34443cfd64fce3b4` (point `/opt/payments/current` at it and restart `payments-api`), and it lacks the fixes for real cards, so use it only to stop something worse. Put the site back with `vercel rollback` from `web/`.
+For a bad release, fix it and release again. A server does not start on a database a newer one has changed, and the first release with the addresses in `crates/server/src/endpoints.rs` changes it (migration 5) and has its own settings. To put back the release before it: stop `payments-api`, run `DELETE FROM _sqlx_migrations WHERE version=5` in the `payments` database, copy `/etc/payments/api.env.previous` over `/etc/payments/api.env`, point `/opt/payments/current` at the release named in `/opt/payments/previous-release`, and start `payments-api`. The extra column does no harm, and installing the newer release again works. The site works with both, so either can be released first. Put the site back with `vercel rollback` from `web/`.
 
 ## Going live with real money
 

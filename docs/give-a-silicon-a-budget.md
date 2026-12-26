@@ -17,7 +17,7 @@ The amount is always the whole budget, not an addition. Running `budgets give si
 Over HTTP:
 
 ```sh
-curl -X PUT https://payments.teamofsilicons.com/v1/budgets/si:dog \
+curl -X PUT https://backend.payments.teamofsilicons.com/v1/budgets/si:dog \
   -H "Authorization: Bearer $SESSION_TOKEN" \
   -H "Idempotency-Key: budget-dog-2026-12" \
   -H "Content-Type: application/json" \

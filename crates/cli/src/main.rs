@@ -2,7 +2,7 @@
 //! Built on the `silicon-payments-client` package only. It keeps a session in `{home}/.payments/`.
 use clap::{Args as ClapArgs, Parser, Subcommand};
 use serde_json::{Value, json};
-use silicon_payments_client::{APP_ID, Client, DEFAULT_URL, Error};
+use silicon_payments_client::{APP_ID, BACKEND_URL, Client, Error, PAGES_URL};
 use std::path::{Path, PathBuf};
 
 const DOCS: &[(&str, &str, &str)] = &[
@@ -44,9 +44,9 @@ struct Args {
     /// Where the session is kept: {home}/.payments/. Defaults to SILICON_HOME, then `config home`, then ~.
     #[arg(long, global = true, env = "SILICON_HOME")]
     home: Option<PathBuf>,
-    /// The Silicon Payments server. Kept with `config url`.
-    #[arg(long, global = true, env = "PAYMENTS_URL")]
-    url: Option<String>,
+    /// The Silicon Payments server. Kept with `config payments-backend-url`.
+    #[arg(long, global = true, value_name = "URL", env = "SILICON_PAYMENTS_BACKEND_URL")]
+    payments_backend_url: Option<String>,
     /// Print the raw JSON answer.
     #[arg(long, global = true)]
     json: bool,
@@ -209,7 +209,7 @@ enum Config {
     /// Show or set the home: the session is kept in {home}/.payments/. SILICON_HOME wins over this.
     Home { location: Option<PathBuf> },
     /// Show or set the server.
-    Url {
+    PaymentsBackendUrl {
         #[arg(value_name = "URL")]
         address: Option<String>,
     },
@@ -597,6 +597,9 @@ fn home_of(args: &Args) -> Result<PathBuf, Error> {
     Ok(home)
 }
 
+/// The saved setting for the server, in config.json.
+const BACKEND_SETTING: &str = "payments-backend-url";
+
 #[tokio::main]
 async fn main() {
     let args = Args::parse();
@@ -624,7 +627,8 @@ async fn run(args: Args) -> Result<Option<Value>, Error> {
     let dir = home.join(".payments");
     let (config_path, session_path) = (dir.join("config.json"), dir.join("session.json"));
     let mut config = stored(&config_path);
-    let url = args.url.clone().or(config["url"].as_str().map(str::to_owned)).unwrap_or_else(|| DEFAULT_URL.to_owned());
+    let url = args.payments_backend_url.clone().filter(|u| !u.trim().is_empty()).or(config[BACKEND_SETTING].as_str().map(str::to_owned))
+        .unwrap_or_else(|| BACKEND_URL.to_owned()).trim_end_matches('/').to_owned();
     let mode = if args.test { "test" } else { config["mode"].as_str().unwrap_or("live") }.to_owned();
     let mode = mode.as_str();
     let session = stored(&session_path);
@@ -637,8 +641,10 @@ async fn run(args: Args) -> Result<Option<Value>, Error> {
                 Some(t) => base.session(t).me().await.ok().map(|me| me["account"].clone()),
                 None => None,
             };
+            // Another server says itself where its pages are.
+            let docs = if url == BACKEND_URL { json!(format!("{PAGES_URL}/docs")) } else { base.meta().await.map(|m| m["docs_url"].clone()).unwrap_or_default() };
             return Ok(Some(json!({"app_id":APP_ID,"url":url,"home":home,"store":dir,"mode":mode,"authenticated":who.is_some(),"account":who,
-                "docs":format!("{url}/docs"),"package":"silicon-payments-client","repository":"https://github.com/teamofsilicons/silicon-payments"})));
+                "docs":docs,"package":"silicon-payments-client","repository":"https://github.com/teamofsilicons/silicon-payments"})));
         }
         Command::Config(action) => {
             let mut set = |key: &str, value: Value| -> Result<Option<Value>, Error> {
@@ -658,15 +664,15 @@ async fn run(args: Args) -> Result<Option<Value>, Error> {
                     std::fs::write(&at, full.display().to_string()).map_err(|e| fail("store_unwritable", format!("{}: {e}", at.display()), ""))?;
                     Ok(Some(json!({"home":full,"store":full.join(".payments"),"note":"SILICON_HOME, when set, wins over this. Sign in again in the new home."})))
                 }
-                Config::Url { address: None } => Ok(Some(json!({"url":url}))),
-                Config::Url { address: Some(new) } => {
+                Config::PaymentsBackendUrl { address: None } => Ok(Some(json!({BACKEND_SETTING:url}))),
+                Config::PaymentsBackendUrl { address: Some(new) } => {
                     Client::new(new)?;
-                    set("url", json!(new.trim_end_matches('/')))
+                    set(BACKEND_SETTING, json!(new.trim_end_matches('/')))
                 }
                 Config::Mode { mode: None } => Ok(Some(json!({"mode":mode}))),
                 Config::Mode { mode: Some(new) } if matches!(new.as_str(), "live" | "test") => set("mode", json!(new)),
                 Config::Mode { mode: Some(other) } => Err(fail("invalid_mode", format!("'{other}' is not a mode."), "Use live or test.")),
-                Config::Show => Ok(Some(json!({"home":home,"store":dir,"url":url,"mode":mode}))),
+                Config::Show => Ok(Some(json!({"home":home,"store":dir,BACKEND_SETTING:url,"mode":mode}))),
             };
         }
         Command::Login { action: Some(LoginAction::Status), .. } => {
@@ -981,7 +987,7 @@ fn docs(topic: Option<&str>) -> Result<Option<Value>, Error> {
             for (name, about, _) in DOCS {
                 println!("  {name:<14} {about}");
             }
-            println!("\nOnline: https://payments.teamofsilicons.com/docs");
+            println!("\nOnline: {PAGES_URL}/docs");
         }
         Some(name) => match DOCS.iter().find(|(n, _, _)| *n == name) {
             Some((_, _, text)) => println!("{text}"),

@@ -304,7 +304,7 @@ pub async fn pay(tx: &mut Tx<'_>, buyer: &Buyer<'_>, paid_by: &str, src: &mut So
         }
         if b.status == "paused" {
             return Err(Error::new(403, "budget_paused", format!("{}'s budget is paused by its custodian. Nothing was charged.", buyer.label))
-                .hint("The custodian can resume it on payments.teamofsilicons.com or with `silicon-payments budgets resume`."));
+                .hint("The custodian can resume it on the Silicon Payments site or with `silicon-payments budgets resume`."));
         }
         if !b.allows(sale.app_id) {
             return Err(Error::new(403, "app_not_allowed", format!("{}'s budget can't be spent in {seller_name}. Nothing was charged.", buyer.label))
@@ -337,7 +337,7 @@ pub async fn pay(tx: &mut Tx<'_>, buyer: &Buyer<'_>, paid_by: &str, src: &mut So
         save_budget(tx, b).await?;
     } else if have < cents {
         return Err(short("not_enough_balance", format!("The Silicon Balance has {} and this costs {}. Nothing was charged.", dollars(have), dollars(cents)),
-            "Pay the missing amount at the checkout, or add money on payments.teamofsilicons.com.", have, cents));
+            "Pay the missing amount at the checkout, or add money on the Silicon Payments site.", have, cents));
     } else {
         move_balance(tx, &mut src.balance, -cents).await?;
     }

@@ -14,7 +14,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ACCOUNTS = "http://localhost:8850"
+ACCOUNTS = "http://localhost:8849"
 
 
 def directory():

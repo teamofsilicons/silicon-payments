@@ -1,10 +1,34 @@
-import { defineConfig } from "vite";
+import { Readable } from "node:stream";
+import { defineConfig, type Connect, type Plugin } from "vite";
+import { site } from "./server/site.js";
 
-// The API only takes changes sent from its own address, so in development they are passed on as if they were.
-const api = { target: "http://127.0.0.1:8860", headers: { origin: "http://localhost:8860" } };
+/** Runs the site's own server code (server/site.ts) here, for the addresses vercel.json gives it on Vercel. */
+const serve: Connect.NextHandleFunction = async (req, res, next) => {
+  if (!/^\/((api|auth|v1)\/|(healthz|readyz)(\?|$))/.test(req.url ?? "")) return next();
+  const body = req.method === "GET" || req.method === "HEAD" ? {} : { body: Readable.toWeb(req) as BodyInit, duplex: "half" };
+  try {
+    const answer = await site(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, ...body }));
+    res.statusCode = answer.status;
+    answer.headers.forEach((value, name) => name !== "set-cookie" && res.setHeader(name, value));
+    res.setHeader("set-cookie", answer.headers.getSetCookie());
+    res.end(Buffer.from(await answer.arrayBuffer()));
+  } catch (error) {
+    next(error);
+  }
+};
+const ownServer: Plugin = {
+  name: "payments-site",
+  configureServer: server => void server.middlewares.use(serve),
+  configurePreviewServer: server => void server.middlewares.use(serve),
+};
 
-// The docs pages are read from ../docs, the same files the CLI bundles.
-export default defineConfig({
-  server: { fs: { allow: [".."] }, proxy: { "/v1": api, "/auth": api } },
-  build: { chunkSizeWarningLimit: 1500 },
+export default defineConfig(({ command, isPreview }) => {
+  // On this machine the site asks the local server (scripts/dev.py api), unless told otherwise.
+  if (command === "serve" || isPreview) process.env.SILICON_PAYMENTS_BACKEND_URL ||= "http://localhost:8860";
+  return {
+    plugins: [ownServer],
+    // The docs pages are read from ../docs, the same files the CLI bundles.
+    server: { fs: { allow: [".."] } },
+    build: { chunkSizeWarningLimit: 1500 },
+  };
 });
