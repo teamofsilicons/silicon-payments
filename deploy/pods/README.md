@@ -24,6 +24,12 @@ What `two-copies.sh` checks:
 5. Both start again with nothing kept, and everything is there.
 6. Razorpay tells both copies about the same payment at the same moment. The money is added once.
 
+What `api-test.sh` checks: the list of routes is read from the code, so a route without a test fails it. Each one is called without a sign-in, with somebody else's, with wrong input, and then rightly; each change also without an `Idempotency-Key`, twice with the same one, and with the same one for another change. It covers Razorpay's messages, webhooks to a seller whose server fails first, every step of the timed work, refunds that stop halfway, and at the end the daily check: the books have to add up.
+
+What `crash.sh` checks: there is one copy, and it is killed with SIGKILL while it handles a payment message, after a customer paid and before anybody told us, while a renewal is charged, and while a refund is sent. A new one starts with only the database. No money is added, charged or sent back twice, and what never arrived is found or named by the daily check.
+
+What `old-data.sh` checks: a database made with the migrations 0001 to 0004, with rows in every table, is migrated twice. Every old row stays the same, and the server works on it with the old sign-ins, bank details and webhook secrets.
+
 ## What the server does by itself after starting
 
 At once, and then every 30 seconds:
@@ -42,11 +48,11 @@ With `PAYMENTS_TIMER=off` it does none of this, and says so in one line of its l
 
 1. Restore the copy into its own database, never the live one, and run `/server migrate` on it.
 2. Start `/server serve` with `PAYMENTS_ENVIRONMENT=staging` and `PAYMENTS_TIMER=off`. Outside production it refuses a live Razorpay key, and `/v1/dev/*` exists only in development.
-3. Give the names under `practice_stand_ins` in [`pod.yaml`](../pod.yaml) a made-up value, such as `practice`. `PAYMENTS_ENCRYPTION_KEY` has to be the real one, or nothing that is sealed in the database can be read.
-4. Look for the line `PAYMENTS_TIMER is off` in its log. Without that line, stop it: it would send webhooks to real sellers.
-5. Only look. What somebody changes in it is real for Silicon Accounts, which it still asks who is signed in: refreshing a sign-in in the copy ends that person's sign-in in the live one. So sign in with an account of your own, and don't use saved sessions.
+3. Give it no real secret but the address of its own database. Every name under `practice_stand_ins` in [`pod.yaml`](../pod.yaml) gets a made-up value. `PAYMENTS_ENCRYPTION_KEY` has to be 32 random bytes as base64 (`openssl rand -base64 32`), and `RAZORPAY_KEY_ID` must not start with `rzp_live_`. The others can be any text.
+4. Look for the line `PAYMENTS_TIMER is off` in its log. Without that line, stop it.
+5. What is sealed in the database can't be read there, and that is intended: sign-ins, bank details, webhook secrets and the saved answers to an `Idempotency-Key`. Whoever needs one gets `sealed_with_another_key`, or for a sign-in "Sign in again", and what is saved stays as it is. Nobody can sign in either, because Silicon Accounts doesn't know the made-up app secret.
 
-`practice.sh` proves this: a copy with due work and the timer off changes nothing in the database and calls nobody for more than two passes, and the same copy with the timer on does.
+`practice.sh` proves this: a copy with due work and the timer off changes nothing in the database and calls nobody for more than two passes, and the same copy with the timer on does. A copy with a made-up key gets ready, answers cleanly, and never writes over a value it can't open. With the right key everything can be read again.
 
 ## Run two copies yourself
 

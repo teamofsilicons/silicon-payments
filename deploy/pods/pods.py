@@ -35,8 +35,8 @@ def stack(command):
     subprocess.run(["bash", "-c", f'. "{HERE}/stack.sh"; {command}'], check=True)
 
 
-def sql(query):
-    return docker("exec", "-i", f"{NAME}-postgres", "psql", "-h", "127.0.0.1", "-U", "postgres", "-d", "payments", "-AtqX", "-v", "ON_ERROR_STOP=1", input=query,
+def sql(query, database="payments"):
+    return docker("exec", "-i", f"{NAME}-postgres", "psql", "-h", "127.0.0.1", "-U", "postgres", "-d", database, "-AtqX", "-v", "ON_ERROR_STOP=1", input=query,
                   ).strip()
 
 
@@ -48,11 +48,11 @@ def dump():
 
 INSIDE = """
 import json, sys, time, urllib.error, urllib.request
-for host, method, path, wait in json.loads(sys.argv[1]):
+for host, method, path, wait, headers, body in json.loads(sys.argv[1]):
     until = time.time() + wait
     while True:
         try:
-            r = urllib.request.urlopen(urllib.request.Request(f"http://{host}:8080{path}", method=method, data=b"{}" if method == "POST" else None, headers={"content-type": "application/json"}), timeout=20)
+            r = urllib.request.urlopen(urllib.request.Request(f"http://{host}:8080{path}", method=method, data=body.encode() if body else b"{}" if method == "POST" else None, headers={"content-type": "application/json", **headers}), timeout=20)
             answer = [r.status, r.read().decode()]
         except urllib.error.HTTPError as e:
             answer = [e.code, e.read().decode()]
@@ -66,7 +66,8 @@ for host, method, path, wait in json.loads(sys.argv[1]):
 
 
 def inside(*calls):
-    """Calls a copy that is only in the closed network, from the stand-in's container: (host, method, path, seconds to wait for a 200)."""
+    """Calls a copy that is only in the closed network, from the stand-in's container: (host, method, path, seconds to wait for a 200, headers, body)."""
+    calls = [(*c, *(0, {}, "")[len(c) - 3:]) for c in calls]
     return [json.loads(line) for line in docker("exec", f"{NAME}-standin", "python3", "-c", INSIDE, json.dumps(calls)).splitlines()]
 
 
@@ -225,7 +226,7 @@ def check_logs(copies, allowed=()):
 
 def check_log_lines(lines, allowed=()):
     bad, errors, private = [], [], []
-    secrets = [os.environ[k] for k in ("PG_PASSWORD", "TEST_APP_SECRET", "TEST_ENCRYPTION_KEY", "TEST_KEY_SECRET", "TEST_WEBHOOK_SECRET", "TEST_EMAIL_TOKEN")]
+    secrets = [os.environ[k] for k in ("PG_PASSWORD", "TEST_APP_SECRET", "TEST_ENCRYPTION_KEY", "MADE_UP_KEY", "TEST_KEY_SECRET", "TEST_WEBHOOK_SECRET", "TEST_EMAIL_TOKEN")]
     for line in lines:
         try:
             entry = json.loads(line)

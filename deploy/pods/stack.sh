@@ -7,17 +7,18 @@ set -euo pipefail
 PODS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export NAME IMAGE=${IMAGE:-silicon-payments-pod}
 # Already on every machine that built the image, and it has Python.
-PYTHON_IMAGE=rust:1-trixie
+PYTHON_IMAGE=${PYTHON_IMAGE:-rust:1-trixie}
 
 random() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 export PG_PASSWORD=${PG_PASSWORD:-$(random 16)}
 export TEST_APP_SECRET=${TEST_APP_SECRET:-standin_$(random 16)}
 export TEST_ENCRYPTION_KEY=${TEST_ENCRYPTION_KEY:-$(head -c 32 /dev/urandom | base64 | tr -d '\n')}
+export MADE_UP_KEY=${MADE_UP_KEY:-$(head -c 32 /dev/urandom | base64 | tr -d '\n')}
 export TEST_KEY_SECRET=${TEST_KEY_SECRET:-standin_$(random 16)}
 export TEST_WEBHOOK_SECRET=${TEST_WEBHOOK_SECRET:-standin_$(random 16)}
 export TEST_EMAIL_TOKEN=${TEST_EMAIL_TOKEN:-standin_$(random 16)}
 # As in production: only over TLS, and only to a server whose certificate is right.
-address() { echo "postgres://postgres:$PG_PASSWORD@$1/payments?sslmode=verify-full&sslrootcert=/certificates/$2"; }
+address() { echo "postgres://postgres:$PG_PASSWORD@$1/${DATABASE:-payments}?sslmode=verify-full&sslrootcert=/certificates/$2"; }
 DATABASE_URL=$(address postgres rds.pem)
 
 clean_up() {
@@ -111,7 +112,7 @@ start_practice() {
   docker run -d --name "$NAME-$name" --network "$NAME-closed" --network-alias "$name" \
     --read-only --cap-drop ALL --security-opt no-new-privileges --memory 256m -v "$NAME-certificates:/certificates:ro" \
     -e PAYMENTS_ENVIRONMENT=staging -e PAYMENTS_TIMER=off \
-    -e PAYMENTS_DATABASE_URL="$DATABASE_URL" -e PAYMENTS_ENCRYPTION_KEY="$TEST_ENCRYPTION_KEY" -e PAYMENTS_APP_SECRET="$TEST_APP_SECRET" \
+    -e PAYMENTS_DATABASE_URL="$DATABASE_URL" -e PAYMENTS_ENCRYPTION_KEY="$MADE_UP_KEY" -e PAYMENTS_APP_SECRET=practice \
     -e RAZORPAY_KEY_ID=practice -e RAZORPAY_KEY_SECRET=practice -e RAZORPAY_WEBHOOK_SECRET=practice -e PAYMENTS_POSTMARK_TOKEN=practice \
     "$@" "$IMAGE" serve >/dev/null
 }

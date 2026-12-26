@@ -39,9 +39,18 @@ secrets:
   - PAYMENTS_ADDRESS
   - PAYMENTS_POSTMARK_TOKEN
 migrate_secrets: [PAYMENTS_DATABASE_URL]
-# A practice copy gets a made-up value for these, and needs PAYMENTS_ENVIRONMENT=staging and PAYMENTS_TIMER=off as well
-# (deploy/pods/README.md). Without the timer turned off it would send webhooks to real sellers.
-practice_stand_ins: [RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, PAYMENTS_POSTMARK_TOKEN]
+# A practice copy gets a made-up value for every secret but the address of its own database. It also needs
+# PAYMENTS_ENVIRONMENT=staging and PAYMENTS_TIMER=off (deploy/pods/README.md).
+practice_stand_ins:
+  - PAYMENTS_ENCRYPTION_KEY   # 32 random bytes as base64, or it doesn't start
+  - PAYMENTS_APP_SECRET
+  - RAZORPAY_KEY_ID           # anything that doesn't start with rzp_live_
+  - RAZORPAY_KEY_SECRET
+  - RAZORPAY_WEBHOOK_SECRET
+  - PAYMENTS_GSTIN
+  - PAYMENTS_LEGAL_NAME
+  - PAYMENTS_ADDRESS
+  - PAYMENTS_POSTMARK_TOKEN
 # It also starts without PAYMENTS_ADMINS and the three PAYMENTS_ values printed on invoices, but then nobody can run it
 # and invoices are incomplete. So they are not optional here.
 optional:
