@@ -111,7 +111,7 @@ impl From<sqlx::Error> for Error {
     fn from(e: sqlx::Error) -> Self {
         if matches!(e, sqlx::Error::PoolTimedOut) {
             tracing::warn!("Every database connection of this copy was busy for {} seconds", DB_WAIT.as_secs());
-            return Self::new(503, "busy", "Silicon Payments is very busy, so nothing was changed.").hint("Retry in a moment with the same Idempotency-Key.");
+            return Self::new(503, "busy", "Silicon Payments is very busy.").hint("Retry in a moment with the same Idempotency-Key.");
         }
         tracing::error!(error=%e,"Database operation failed");
         Self::new(500, "database_error", "The change could not be saved. Please retry.")

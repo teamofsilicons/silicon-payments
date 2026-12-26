@@ -343,6 +343,11 @@ async fn put_back(app: &App, id: &str, topup: &str, part: i64, said: &str, refus
 /// Payouts are paid by hand: approve, then mark paid with the bank reference, or decline with the reason.
 async fn payout_action(State(app): State<App>, h: HeaderMap, Path((id, action)): Path<(String, String)>, Json(body): Json<Value>) -> Result<Json<Value>> {
     let a = admin(&app, &h).await?;
+    // Asked before anything changes: once the payout is marked, its authors have to be told.
+    let authors: Vec<String> = match sqlx::query_scalar::<_, String>("SELECT app_id FROM payouts WHERE id=$1").bind(&id).fetch_optional(&app.db).await? {
+        Some(app_id) if action != "approve" => auth::authors(&app, &app_id).await?.iter().filter_map(|x| x["uuid"].as_str().map(str::to_owned)).collect(),
+        _ => vec![],
+    };
     let mut tx = app.db.begin().await?;
     let p = sqlx::query("SELECT app_id,cents,status,paid_minor,currency FROM payouts WHERE id=$1 FOR UPDATE").bind(&id).fetch_optional(&mut *tx).await?
         .ok_or_else(|| Error::new(404, "payout_not_found", "That payout does not exist."))?;
@@ -371,13 +376,10 @@ async fn payout_action(State(app): State<App>, h: HeaderMap, Path((id, action)):
         .bind(&id).bind(new_status).bind(&a.uuid).bind(now()).bind(&why).execute(&mut *tx).await?;
     let summary = format!("The payout of {} for '{app_id}' was {said}", dollars(amount));
     ledger::record(&mut tx, Entry { kind: "payout_decided", actor: &a.uuid, label: &a.id, app: Some(&app_id), reference: Some(&id), summary: summary.clone(), reason: Some(&why), admin: true, ..Default::default() }).await?;
-    tx.commit().await?;
     if new_status != "approved" {
-        let authors: Vec<String> = auth::authors(&app, &app_id).await?.iter().filter_map(|x| x["uuid"].as_str().map(str::to_owned)).collect();
-        let mut tx = app.db.begin().await?;
         tell(&mut tx, &authors, "live", "payoutChanged", &format!("{id}:{new_status}"), &summary, json!({"payout_id":id,"status":new_status,"cents":amount})).await?;
-        tx.commit().await?;
     }
+    tx.commit().await?;
     Ok(Json(json!({"payout_id":id,"status":new_status})))
 }
 
