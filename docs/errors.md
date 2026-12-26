@@ -218,7 +218,7 @@ These never come from the server. The package and the CLI make them when a call 
 
 ## Only for Team of Silicons
 
-The admin routes have a few codes of their own. You will not meet them through the CLI or the package: `admin_only` (403), `seller_not_found` (404), `balance_not_found` (404), `budget_not_found` (404), `payout_not_found` (404), `wrong_status` (409), `nothing_to_send_back` (409) and `refund_unclear` (409: Razorpay stopped answering, so look at the payment there before trying again).
+The admin routes have a few codes of their own. You will not meet them through the CLI or the package: `admin_only` (403), `seller_not_found` (404), `balance_not_found` (404), `budget_not_found` (404), `payout_not_found` (404), `wrong_status` (409), `nothing_to_send_back` (409), `refund_unclear` (409: Razorpay stopped answering, so look at the payment there before trying again), `refund_incomplete` (409: one part was sent back and a later one was not; `sent` and `not_sent_cents` say which, and the rest is a new change with a new key) and `refund_not_returned` (409: Razorpay sent nothing, and this part could not be returned to the balance either, so it has to be done by hand).
 
 Five more codes are used inside the server when it charges a card or UPI approval on its own, for a renewal or an auto top-up. They are never returned by a route. Their message becomes the reason a subscription went past due or an auto top-up failed: `over_approval`, `needs_bank_approval`, `charge_not_confirmed` (Razorpay did not confirm the charge within 3 days), `charge_failed` and `already_charged` (a renewal is charged once, and the balance was still short).
 

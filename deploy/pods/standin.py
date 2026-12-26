@@ -15,7 +15,7 @@ Anybody can sign in: 'slt-asha-1' and 'code-asha-1' sign in the Carbon c:asha, '
   GET  /control/log        orders, charges, captures, refreshes, tings, emails and webhooks, in order
   POST /control/set        {"delay_ms": 50, "charge_wait": 8, "charge_status": "created", "refuse_receipts": true,
                             "orgs": {"olga": {"org_id": "org_1", "name": "Acme", "admin": true}}, "authors": {"shop": ["arun"]},
-                            "hook_fails": 2, "refund_status": "refused"}
+                            "hook_fails": 2, "refund_status": "refused", "refunds_left": 1, "refund_wait": 1}
   POST /control/pay        {"order_id", "status"}: somebody pays an order at Razorpay's checkout
   POST /control/payment    {"id", "status"}: what Razorpay shows for a payment from now on
 """
@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 LOCK = threading.RLock()
 COUNTS, LOG = collections.Counter(), []
 SETTINGS = {"delay_ms": 0, "charge_wait": 0, "charge_status": "captured", "refuse_receipts": False,
-            "orgs": {}, "authors": {}, "hook_fails": 0, "refund_status": "processed"}
+            "orgs": {}, "authors": {}, "hook_fails": 0, "refund_status": "processed", "refunds_left": None, "refund_wait": 0}
 APPS = {"shop": "Shop", "rival": "Rival", "silicon-payments": "Silicon Payments"}
 ACCOUNTS, ACCESS, REFRESH, ANSWERS = {}, {}, {}, {}
 ORDERS, PAYMENTS, REFUNDS = {}, {}, []
@@ -342,12 +342,16 @@ def capture(call, payment_id):
 @route("POST", "/rzp/payments/{id}/refund")
 def refund(call, payment_id):
     body = json.loads(call.body)
-    if SETTINGS["refund_status"] == "refused":
-        refuse("The refund amount is not allowed")
+    with LOCK:
+        left = SETTINGS["refunds_left"]
+        if SETTINGS["refund_status"] == "refused" or left == 0:
+            refuse("The refund amount is not allowed")
+        SETTINGS["refunds_left"] = left and left - 1
     made = {"id": "rfnd_" + secrets.token_hex(7), "payment_id": payment_id, "status": "processed", "created_at": int(time.time()), **body}
     with LOCK:
         REFUNDS.append(made)
         log("refund", payment=payment_id, amount=body["amount"])
+    time.sleep(SETTINGS["refund_wait"])
     return made
 
 

@@ -246,57 +246,98 @@ async fn refund_unused(State(app): State<App>, h: HeaderMap, Path(id): Path<Stri
     }
     let mut sent = Vec::new();
     while left > 0 {
-        // The newest money first: what is left unspent is most likely what was added last.
-        let mut tx = app.db.begin().await?;
-        let balance = ledger::balance_by_id(&mut tx, &id).await?;
-        let t = sqlx::query("SELECT id,cents,refunded_cents,paid_minor,currency,rzp_payment_id FROM topups WHERE balance_id=$1 AND status='paid' AND mode='live' AND refunded_cents<cents \
-            AND rzp_payment_id IS NOT NULL ORDER BY paid_at DESC LIMIT 1 FOR UPDATE").bind(&id).fetch_optional(&mut *tx).await?;
-        let Some(t) = t else { break };
-        let part = left.min(t.get::<i64, _>("cents") - t.get::<i64, _>("refunded_cents")).min(balance.cents);
-        if part <= 0 {
-            break;
-        }
-        let (topup, currency, payment): (String, String, String) = (t.get("id"), t.get("currency"), t.get("rzp_payment_id"));
-        let minor = (t.get::<i64, _>("paid_minor") as i128 * part as i128 / t.get::<i64, _>("cents") as i128) as i64;
-        let said = money::format_minor(minor, &currency);
-        sqlx::query("UPDATE balances SET cents=cents-$2 WHERE id=$1").bind(&id).bind(part).execute(&mut *tx).await?;
-        sqlx::query("UPDATE topups SET refunded_cents=refunded_cents+$2 WHERE id=$1").bind(&topup).bind(part).execute(&mut *tx).await?;
-        ledger::record(&mut tx, Entry { kind: "balance_refunded", actor: &a.uuid, label: &a.id, balance: Some(&id), cents: -part, reference: Some(&topup),
-            summary: format!("{} of unused balance was sent back to the payment method it was added with ({said})", dollars(part)), reason: Some(&why), admin: true, ..Default::default() }).await?;
-        tx.commit().await?;
-        // The balance is taken first. If Razorpay then refuses, a new entry puts it back: nothing is ever edited.
-        let reference = new_id("rbk");
-        if let Err(e) = app.rzp_refund(&payment, minor, json!({"topup_id":topup,"reason":why,"reference":reference})).await {
-            // Without a clear answer the money may have gone, and putting it back too would pay them twice: Razorpay's own list decides.
-            if e.code != "gateway_refused" {
-                match app.rzp_refund_made(&payment, &reference).await {
-                    Ok(true) => {
-                        sent.push(json!({"topup_id":topup,"cents":part,"sent_back":said}));
-                        left -= part;
-                        continue;
-                    }
-                    Ok(false) => {}
-                    // shortcut: if it turns out not to have gone, the balance is put right by hand. The daily check names it.
-                    Err(_) => return Err(Error::new(409, "refund_unclear", format!("Razorpay stopped answering, so it is not known whether {said} was sent back. It stays taken from the balance."))
-                        .hint(format!("Look at {payment} in Razorpay before trying again. The daily check compares the two.")).data(json!({"sent":sent,"payment_id":payment}))),
-                }
+        match send_back(&app, &a, &id, &why, left).await {
+            Ok(Some((part, said))) => {
+                sent.push(said);
+                left -= part;
             }
-            let mut tx = app.db.begin().await?;
-            ledger::balance_by_id(&mut tx, &id).await?;
-            sqlx::query("UPDATE balances SET cents=cents+$2 WHERE id=$1").bind(&id).bind(part).execute(&mut *tx).await?;
-            sqlx::query("UPDATE topups SET refunded_cents=refunded_cents-$2 WHERE id=$1").bind(&topup).bind(part).execute(&mut *tx).await?;
-            ledger::record(&mut tx, Entry { kind: "balance_refund_reversed", actor: "system", label: "system", balance: Some(&id), cents: part, reference: Some(&topup),
-                summary: format!("Razorpay refused to send back {said}, so {} returned to the balance", dollars(part)), reason: Some(&e.message), admin: true, ..Default::default() }).await?;
-            tx.commit().await?;
-            return Err(Error::new(502, "gateway_refused", format!("{} Nothing of this part was sent; {} already sent.", e.message, sent.len())).data(json!({"sent":sent})));
+            Ok(None) => break,
+            Err(e) => {
+                // Money has left already. After a 5xx the same key would send it once more, so this answer is one that is kept.
+                let e = if e.status < 500 || sent.is_empty() { e } else {
+                    Error::new(409, "refund_incomplete", format!("{} What is in 'sent' was sent back before that, the other {} was not.", e.message, dollars(left)))
+                        .hint("Send back what is missing as a new change, with a new Idempotency-Key.")
+                };
+                let mut data = json!({"sent":sent,"not_sent_cents":left});
+                if let (Some(data), Some(more)) = (data.as_object_mut(), e.data.as_object()) {
+                    data.extend(more.clone());
+                }
+                return Err(e.data(data));
+            }
         }
-        sent.push(json!({"topup_id":topup,"cents":part,"sent_back":said}));
-        left -= part;
     }
     if sent.is_empty() {
         return Err(Error::new(409, "nothing_to_send_back", "This balance has no unused money that was added through a payment method."));
     }
     Ok(Json(json!({"sent":sent,"not_sent_cents":left})))
+}
+
+/// Sends back one part, of the newest payment that has something left: how many cents, and what the answer says about it.
+/// `None` when nothing is left that can go back.
+async fn send_back(app: &App, a: &Actor, id: &str, why: &str, left: i64) -> Result<Option<(i64, Value)>> {
+    // The newest money first: what is left unspent is most likely what was added last.
+    let mut tx = app.db.begin().await?;
+    let balance = ledger::balance_by_id(&mut tx, id).await?;
+    let t = sqlx::query("SELECT id,cents,refunded_cents,paid_minor,currency,rzp_payment_id FROM topups WHERE balance_id=$1 AND status='paid' AND mode='live' AND refunded_cents<cents \
+        AND rzp_payment_id IS NOT NULL ORDER BY paid_at DESC LIMIT 1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
+    let Some(t) = t else { return Ok(None) };
+    let part = left.min(t.get::<i64, _>("cents") - t.get::<i64, _>("refunded_cents")).min(balance.cents);
+    if part <= 0 {
+        return Ok(None);
+    }
+    let (topup, currency, payment): (String, String, String) = (t.get("id"), t.get("currency"), t.get("rzp_payment_id"));
+    let minor = (t.get::<i64, _>("paid_minor") as i128 * part as i128 / t.get::<i64, _>("cents") as i128) as i64;
+    let said = money::format_minor(minor, &currency);
+    sqlx::query("UPDATE balances SET cents=cents-$2 WHERE id=$1").bind(id).bind(part).execute(&mut *tx).await?;
+    sqlx::query("UPDATE topups SET refunded_cents=refunded_cents+$2 WHERE id=$1").bind(&topup).bind(part).execute(&mut *tx).await?;
+    ledger::record(&mut tx, Entry { kind: "balance_refunded", actor: &a.uuid, label: &a.id, balance: Some(id), cents: -part, reference: Some(&topup),
+        summary: format!("{} of unused balance was sent back to the payment method it was added with ({said})", dollars(part)), reason: Some(why), admin: true, ..Default::default() }).await?;
+    tx.commit().await?;
+    // The balance is taken first. If Razorpay then refuses, a new entry puts it back: nothing is ever edited.
+    let reference = new_id("rbk");
+    let sent = json!({"topup_id":topup,"cents":part,"sent_back":said});
+    let Err(e) = app.rzp_refund(&payment, minor, json!({"topup_id":topup,"reason":why,"reference":reference})).await else { return Ok(Some((part, sent))) };
+    // Without a clear answer the money may have gone, and putting it back too would pay them twice: Razorpay's own list decides.
+    if e.code != "gateway_refused" {
+        match app.rzp_refund_made(&payment, &reference).await {
+            Ok(true) => return Ok(Some((part, sent))),
+            Ok(false) => {}
+            // shortcut: if it turns out not to have gone, the balance is put right by hand. The daily check names it.
+            Err(_) => return Err(Error::new(409, "refund_unclear", format!("Razorpay stopped answering, so it is not known whether {said} was sent back. It stays taken from the balance."))
+                .hint(format!("Look at {payment} in Razorpay before trying again. The daily check compares the two.")).data(json!({"payment_id":payment}))),
+        }
+    }
+    let mut back = put_back(app, id, &topup, part, &said, &e.message, &reference).await;
+    for wait in [1, 2, 4] {
+        if back.is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+        back = put_back(app, id, &topup, part, &said, &e.message, &reference).await;
+    }
+    if let Err(lost) = back {
+        tracing::error!(balance = id, topup, cents = part, code = lost.code, "Razorpay sent nothing back, and this part could not be returned to the balance; return it by hand");
+        return Err(Error::new(409, "refund_not_returned", format!("{} {said} was not sent back, and {} is still missing from the balance.", e.message, dollars(part)))
+            .hint("Return it to the balance by hand before trying again.").data(json!({"missing_cents":part,"topup_id":topup})));
+    }
+    Err(Error::new(502, "gateway_refused", format!("{} Nothing of this part was sent.", e.message)))
+}
+/// Returns to the balance what Razorpay refused to send back. Safe to try again when it is not known whether it worked:
+/// `reference` is written down with it, and the second time nothing changes.
+async fn put_back(app: &App, id: &str, topup: &str, part: i64, said: &str, refused: &str, reference: &str) -> Result<()> {
+    let mut tx = app.db.begin().await?;
+    ledger::balance_by_id(&mut tx, id).await?;
+    let first = sqlx::query("INSERT INTO leases(name,holder,until) VALUES($1,'',extract(epoch FROM clock_timestamp())::bigint) ON CONFLICT(name) DO NOTHING")
+        .bind(format!("returned:{reference}")).execute(&mut *tx).await?;
+    if first.rows_affected() == 0 {
+        return Ok(());
+    }
+    sqlx::query("UPDATE balances SET cents=cents+$2 WHERE id=$1").bind(id).bind(part).execute(&mut *tx).await?;
+    sqlx::query("UPDATE topups SET refunded_cents=refunded_cents-$2 WHERE id=$1").bind(topup).bind(part).execute(&mut *tx).await?;
+    ledger::record(&mut tx, Entry { kind: "balance_refund_reversed", actor: "system", label: "system", balance: Some(id), cents: part, reference: Some(topup),
+        summary: format!("Razorpay refused to send back {said}, so {} returned to the balance", dollars(part)), reason: Some(refused), admin: true, ..Default::default() }).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Payouts are paid by hand: approve, then mark paid with the bank reference, or decline with the reason.

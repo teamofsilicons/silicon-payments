@@ -3,16 +3,18 @@
 For each route: without sign-in, with somebody else's sign-in, with wrong input (all of these must change nothing), then
 the normal case. For each change also: no Idempotency-Key, the same key twice, and the same key with another body."""
 import collections
+import concurrent.futures
 import glob
 import hashlib
 import hmac
 import itertools
 import json
 import re
+import subprocess
 import time
 import uuid
 
-from pods import HERE, NAME, Server, StandIn, check, check_logs, confirm, docker, finish, inside, razorpay_says, rows, signed, sql, stack, at_once
+from pods import HERE, NAME, Server, StandIn, at_once, check, check_logs, confirm, docker, finish, inside, razorpay_says, rows, signed, sql, without_database
 
 HUGE = 10**18
 LONG = "x" * 200_000
@@ -413,7 +415,6 @@ paid_in(asha, 2000, auto_topup=True, autopay="card", contact="+910000000000")
 test("GET /v1/auto-topup", "/v1/auto-topup", who=asha, strangers=[(bela, None), (uma, None), *not_manager], hidden=["token_", '"cents": 2000'], good=lambda a: a.body["auto_topup"]["status"] == "active" and "rzp_" not in a.raw)
 
 print("\n--- Every step of the timer")
-stack("migrate >/dev/null")
 late_sub = sub2
 NOW = "extract(epoch FROM now())::bigint"
 sql(f"UPDATE outbox SET sent_at=1 WHERE sent_at IS NULL; UPDATE deliveries SET status='delivered'; UPDATE budgets SET cadence='monthly',period='2000-01' WHERE holder='{rex.uuid}' AND status<>'removed';"
@@ -483,6 +484,46 @@ had = cents_of(bela)
 refused = next(turn).post(f"/v1/admin/balances/{BELA}/refund-unused", {**why, "cents": 500}, token=admin.token)
 check("When Razorpay refuses to send it back, the money returns to the balance", refused.code == "gateway_refused" and cents_of(bela) == had, f"{refused.status} {refused.code}")
 standin.set(refund_status="processed")
+
+
+def two_parts(name, **settings):
+    """A Carbon who added 2500 and then 500, of which 1000 go back: 500 of each, the newest first."""
+    user = next(turn).sign_in(name)
+    paid_in(user, 2500)
+    sql(f"UPDATE topups SET paid_at=paid_at-60 WHERE actor='{user.uuid}'")
+    paid_in(user, 500)
+    standin.set(**settings)
+    standin.reset()
+    balance, key = sql(f"SELECT id FROM balances WHERE owner_id='{user.uuid}' AND mode='live'"), str(uuid.uuid4())
+    return user, lambda: next(turn).post(f"/v1/admin/balances/{balance}/refund-unused", {**why, "cents": 1000}, token=admin.token, key=key, timeout=90)
+
+
+def sent_once(what, user, first, again, code, cents):
+    refunds = [r["amount"] for r in standin.log("refund")]
+    lines = rows(f"SELECT kind,cents FROM history WHERE balance_id=(SELECT id FROM balances WHERE owner_id='{user.uuid}' AND mode='live') AND kind LIKE 'balance_refund%' ORDER BY id")
+    added = int(sql(f"SELECT sum(cents-refunded_cents) FROM topups WHERE actor='{user.uuid}'"))
+    check(what, first.status == 409 and first.code == code and len(first.body["error"]["data"]["sent"]) == 1 and first.body["error"]["data"]["not_sent_cents"] == 500 and (again.status, again.body) == (first.status, first.body)
+          and refunds == [53_100] and cents_of(user) == added == cents, f"{first.code}, sent {refunds} paise, balance {cents_of(user)}, again {again.status} {again.headers['idempotent-replayed']}, history {[(x['kind'], x['cents']) for x in lines]} {'' if first.code == code else first}")
+
+
+user, refund_1000 = two_parts("rosa", refunds_left=1)
+sent_once("A refund in two parts whose second part Razorpay refuses: the first is sent once, also after a repeat", user, refund_1000(), refund_1000(), "refund_incomplete", 2500)
+user, refund_1000 = two_parts("dana", refunds_left=None, refund_wait=2)
+with concurrent.futures.ThreadPoolExecutor(1) as pool:
+    running = pool.submit(refund_1000)
+    while not standin.log("refund"):
+        time.sleep(0.05)
+    with without_database():
+        time.sleep(9)
+    first = running.result()
+sent_once("The same when the database is away after the first part", user, first, refund_1000(), "refund_incomplete", 2500)
+user, refund_1000 = two_parts("lost", refunds_left=1, refund_wait=0)
+sql("CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'refused by the test'; END $$; CREATE TRIGGER refuse BEFORE INSERT ON history FOR EACH ROW WHEN (NEW.kind='balance_refund_reversed') EXECUTE FUNCTION refuse()")
+first = refund_1000()
+sql("DROP TRIGGER refuse ON history")
+sent_once("The same when the second part can't be returned to the balance either: the answer says how much is missing", user, first, refund_1000(), "refund_not_returned", 2000)
+check("That is an error in the log, for a person to put right", first.body["error"]["data"]["missing_cents"] == 500 and any("return it by hand" in line for c in (one, two) for line in subprocess.run(["docker", "logs", c.name], capture_output=True, text=True).stdout.splitlines()))
+standin.set(refunds_left=None, refund_wait=0)
 test("POST /v1/admin/balances/{id}/{action}", f"/v1/admin/balances/{BELA}/freeze", why, admin, strangers=not_admin, wrong=[*no_reason, ("unknown action", why, 422, f"/v1/admin/balances/{BELA}/explode"), ("unknown", why, 404, "/v1/admin/balances/bal_no/freeze")])
 frozen = call("POST", "/v1/topups", {"cents": 1000, "country": "IN"}, bela)
 call("POST", f"/v1/admin/balances/{BELA}/unfreeze", why, admin)
@@ -515,14 +556,16 @@ check("In production none of them exists, whether somebody set PAYMENTS_ENVIRONM
 print("\n--- Afterwards")
 sql("UPDATE outbox SET next_at=1 WHERE sent_at IS NULL; UPDATE deliveries SET next_at=1 WHERE status='pending'")
 report = test("POST /v1/admin/reconcile", "/v1/admin/reconcile", {}, admin, strangers=not_admin, wrong=[("not a day", {"day": "yesterday"}, 422)], repeat=False)
-# Two payments of one order are this test's own doing: Razorpay takes a second one only after the first failed.
-expected = [p for p in report.body["problems"] if p["problem"].startswith("Razorpay took two payments") and p["payment_id"] == other_order["id"]] if "problems" in report.body else []
-check("The books add up, and Razorpay's record matches ours", "problems" in report.body and len(report.body["problems"]) == len(expected), json.dumps(report.body)[:900])
+# Two things are this test's own doing: a second payment of one order, and the refund whose part could not be returned.
+found = sorted((p["problem"], p.get("payment_id")) for p in report.body["report"]["problems"])
+missing_part = sql(f"SELECT rzp_payment_id FROM topups WHERE actor='{user.uuid}' AND cents=2500")
+wanted = sorted([("Razorpay took two payments for one top-up, and only one was added", other_order["id"]), ("Razorpay and we don't show the same amount sent back", missing_part)])
+check("The books add up and Razorpay's record matches ours, but for the two mistakes this test made: the daily check names both", found == wanted, json.dumps(report.body["report"])[:900])
 missing_tests = sorted(ROUTES - TESTED)
 check(f"Every one of the {len(ROUTES)} routes in the code was tested", not missing_tests and len(ROUTES) > 70, missing_tests)
 check("Nothing was tested that is not in the code", not TESTED - ROUTES, sorted(TESTED - ROUTES))
 check("No answer was 500 or more", not problems, f"{sum(EVERY.values())} calls, {dict(sorted(EVERY.items()))} {problems[:8] if problems else ''}")
 strays = [k for k in standin.counts() if k.startswith("unknown")]
 check("The server asked its neighbours nothing the stand-in does not know", not strays, strays)
-check_logs([one.name, two.name], allowed=("disputed",))
+check_logs([one.name, two.name], allowed=("disputed", "refused by the test", "return it by hand", "Our records do not match Razorpay's"))
 finish()
