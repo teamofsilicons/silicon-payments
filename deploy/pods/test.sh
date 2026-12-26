@@ -5,7 +5,7 @@ set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 [ -n "${1:-}" ] && docker image inspect "$1" >/dev/null 2>&1 || { echo "Say which finished image to test: bash deploy/pods/test.sh IMAGE"; exit 2; }
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
-tests=(two-copies)
+tests=(two-copies practice)
 pids=()
 # Side by side: each has its own network, database and stand-in.
 for test in "${tests[@]}"; do bash "$here/$test.sh" "$1" >"$out/$test" 2>&1 & pids+=($!); done

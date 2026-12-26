@@ -24,6 +24,30 @@ What `two-copies.sh` checks:
 5. Both start again with nothing kept, and everything is there.
 6. Razorpay tells both copies about the same payment at the same moment. The money is added once.
 
+## What the server does by itself after starting
+
+At once, and then every 30 seconds:
+
+- renews due subscriptions, from the balance or by **charging the approved card or UPI at Razorpay**
+- adds due auto top-ups, by **charging at Razorpay**
+- adds the money of payments whose confirmation never arrived, and ends approvals nobody needs any more, both at Razorpay
+- sends waiting **webhooks to sellers**, and waiting notifications through Silicon Ting and **by email**
+- writes the reminders for tomorrow's renewals and top-ups, fills monthly budgets, closes old requests and checkouts, forgets sign-ins nobody finished
+- once a day, compares our records with Razorpay's
+- once at the start, registers its notification types at Silicon Ting
+
+With `PAYMENTS_TIMER=off` it does none of this, and says so in one line of its log. It then only acts when somebody asks it something.
+
+## Start a practice copy on real data
+
+1. Restore the copy into its own database, never the live one, and run `/server migrate` on it.
+2. Start `/server serve` with `PAYMENTS_ENVIRONMENT=staging` and `PAYMENTS_TIMER=off`. Outside production it refuses a live Razorpay key, and `/v1/dev/*` exists only in development.
+3. Give the names under `practice_stand_ins` in [`pod.yaml`](../pod.yaml) a made-up value, such as `practice`. `PAYMENTS_ENCRYPTION_KEY` has to be the real one, or nothing that is sealed in the database can be read.
+4. Look for the line `PAYMENTS_TIMER is off` in its log. Without that line, stop it: it would send webhooks to real sellers.
+5. Only look. What somebody changes in it is real for Silicon Accounts, which it still asks who is signed in: refreshing a sign-in in the copy ends that person's sign-in in the live one. So sign in with an account of your own, and don't use saved sessions.
+
+`practice.sh` proves this: a copy with due work and the timer off changes nothing in the database and calls nobody for more than two passes, and the same copy with the timer on does.
+
 ## Run two copies yourself
 
 ```sh
