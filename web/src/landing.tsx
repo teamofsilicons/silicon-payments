@@ -186,7 +186,7 @@ function TryIt() {
                 <>
                   <header className="payingHead"><h3>si:clove is asking you</h3></header>
                   <div className="lpAsk">{clove}<p>It can spend {usd(have)}, so this needs your yes.</p></div>
-                  <Button size="lg" variant="primary" onClick={() => pay(true)}>{money.balance < item.cents ? "Add Money and Approve" : "Approve"} {usd(item.cents)}</Button>
+                  <Button size="lg" variant="primary" onClick={() => pay(true)}>{`${money.balance < item.cents ? "Add Money and Approve" : "Approve"} ${usd(item.cents)}`}</Button>
                   <Button size="lg" variant="secondary" onClick={() => setPhase("ready")}>Decline</Button>
                 </>
               ) : (

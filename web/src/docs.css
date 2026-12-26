@@ -1,6 +1,7 @@
 /* One readable column in the page box, with the list of pages beside it (in the menu on a phone). */
 .docsPage { width: 100%; max-width: calc(44rem + var(--gutter) * 2); margin-inline: auto; padding: calc(var(--space-page) * 1.5) var(--gutter) calc(var(--space-page) * 2); }
 .docsHome { width: 100%; }
+.docsNav:not([data-rail]) [class*="_icon_"] { display: none; }
 .docsPage .prose > div:first-child > :first-child { margin-top: 0; }
 .docsPage .prose :not(pre) > code { overflow-wrap: anywhere; }
 /* A table that does not fit scrolls sideways, so an address in it is never cut mid-word. */
