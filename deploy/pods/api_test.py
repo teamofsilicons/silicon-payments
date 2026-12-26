@@ -393,6 +393,10 @@ delivery = test("GET /v1/apps/{app}/deliveries", "/v1/apps/shop/deliveries?limit
 test("POST /v1/apps/{app}/deliveries/{id}/replay", f"/v1/apps/shop/deliveries/{delivery}/replay", {}, SHOP, strangers=not_seller, wrong=[("unknown", {}, 404, "/v1/apps/shop/deliveries/dlv_no/replay")])
 check("Another app can't replay it", call("POST", f"/v1/apps/rival/deliveries/{delivery}/replay", {}, RIVAL).status == 404)
 
+nul = [call("POST", "/v1/apps/shop/products", {"name": "a\0b", "cents": 5}, SHOP).status, call("POST", "/v1/apps/shop/checkouts", {"name": "x", "cents": 5, "metadata": {"a": ["\0"]}}, SHOP).status,
+       call("GET", "/v1/topups/top%00", who=asha).status, call("GET", "/v1/people?ids=c:a%00", who=asha).status]
+check("Characters the database can't keep are refused, in a text, inside metadata, in a path and in a query", nul == [422] * 4, nul)
+
 print("\n--- Orgs")
 paid_in(olga, 8000)
 test("GET /v1/org/members", "/v1/org/members", who=olga, strangers=[(asha, {"org_admin_only"}), (milo, {"org_admin_only"}), (nova, {"org_admin_only"}), (uma, None)], hidden=[milo.uuid], good=lambda a: len(a.body["items"]) == 2)

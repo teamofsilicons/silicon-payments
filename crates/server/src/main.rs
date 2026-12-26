@@ -396,8 +396,21 @@ async fn counted(State(app): State<App>, req: Request, next: Next) -> Response {
 }
 
 /// Retrying a change with the same `Idempotency-Key` returns the first answer and never does it twice.
+/// The longest text a change can carry. Postgres takes no text with a NUL character at all.
+const LONGEST_TEXT: usize = 20_000;
+fn can_be_saved(v: &Value) -> bool {
+    match v {
+        Value::String(s) => s.len() <= LONGEST_TEXT && !s.contains('\0'),
+        Value::Array(items) => items.iter().all(can_be_saved),
+        Value::Object(fields) => fields.iter().all(|(name, v)| name.len() <= LONGEST_TEXT && !name.contains('\0') && can_be_saved(v)),
+        _ => true,
+    }
+}
 async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Response {
     let path = req.uri().path().to_owned();
+    if req.uri().path_and_query().is_some_and(|p| p.as_str().contains("%00")) {
+        return invalid("The address has a character that can't be used.").into_response();
+    }
     let changes = !matches!(req.method().as_str(), "GET" | "HEAD" | "OPTIONS");
     if !changes
         || !path.starts_with("/v1/")
@@ -426,6 +439,9 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
     let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else {
         return invalid("The request body is too large.").into_response();
     };
+    if serde_json::from_slice(&bytes).is_ok_and(|v: Value| !can_be_saved(&v)) {
+        return invalid(format!("A text can have at most {LONGEST_TEXT} characters, and no NUL character.")).into_response();
+    }
     let request = hash(&format!("{} {path} {}", parts.method, String::from_utf8_lossy(&bytes)));
     let life = app.life.clone();
     let run = async move {
