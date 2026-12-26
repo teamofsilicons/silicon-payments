@@ -7,6 +7,7 @@
 use super::*;
 use crate::ledger::{self, Buyer, Entry, Sale, Source};
 use crate::notify::{owners, tell, webhook};
+use crate::razorpay::Recurring;
 use silicon_accounts_client::types::IssueAppVerification;
 
 pub async fn run(app: App) {
@@ -325,9 +326,13 @@ async fn charge_approval(app: &App, sub: &str, short: i64) -> Result<()> {
     };
     let order_id = string(&order, "id")?;
     sqlx::query("UPDATE topups SET rzp_order_id=$2 WHERE id=$1").bind(&id).bind(order_id).execute(&app.db).await?;
-    let charged = match app.rzp_recurring(order_id, minor, &currency, s.get::<Option<String>, _>("rzp_customer_id").as_deref().unwrap_or_default(),
-        s.get::<Option<String>, _>("rzp_token_id").as_deref().unwrap_or_default(), s.get::<Option<String>, _>("email").as_deref().unwrap_or("billing@teamofsilicons.com"),
-        &format!("Renewal of {}", s.get::<String, _>("name"))).await {
+    let charged = match app.rzp_recurring(Recurring {
+        order: order_id, amount: minor, currency: &currency,
+        customer: s.get::<Option<String>, _>("rzp_customer_id").as_deref().unwrap_or_default(),
+        token: s.get::<Option<String>, _>("rzp_token_id").as_deref().unwrap_or_default(),
+        email: s.get::<Option<String>, _>("email").as_deref().unwrap_or("billing@teamofsilicons.com"),
+        description: &format!("Renewal of {}", s.get::<String, _>("name")),
+    }).await {
         Ok(charged) => charged,
         // Without a clear refusal the card may have been charged: it is waited for like any other charge.
         Err(e) if e.code != "gateway_refused" => return Ok(()),
@@ -394,8 +399,13 @@ async fn auto_topups(app: &App) -> Result<u64> {
             let Some(order) = app.rzp_order_once(minor, &currency, &charge_key, json!({"topup_id":id,"purpose":"auto_topup"})).await? else { return Ok(()) };
             let order_id = string(&order, "id")?;
             sqlx::query("UPDATE topups SET rzp_order_id=$2 WHERE id=$1").bind(&id).bind(order_id).execute(&app.db).await?;
-            let charged = match app.rzp_recurring(order_id, minor, &currency, a.get::<Option<String>, _>("rzp_customer_id").as_deref().unwrap_or_default(),
-                a.get::<Option<String>, _>("rzp_token_id").as_deref().unwrap_or_default(), a.get::<Option<String>, _>("email").as_deref().unwrap_or("billing@teamofsilicons.com"), "Monthly auto top-up").await {
+            let charged = match app.rzp_recurring(Recurring {
+                order: order_id, amount: minor, currency: &currency,
+                customer: a.get::<Option<String>, _>("rzp_customer_id").as_deref().unwrap_or_default(),
+                token: a.get::<Option<String>, _>("rzp_token_id").as_deref().unwrap_or_default(),
+                email: a.get::<Option<String>, _>("email").as_deref().unwrap_or("billing@teamofsilicons.com"),
+                description: "Monthly auto top-up",
+            }).await {
                 Ok(charged) => charged,
                 // Without a clear refusal the card may have been charged: the money is added when Razorpay confirms it.
                 Err(e) if e.code != "gateway_refused" => return Ok(()),
@@ -515,10 +525,7 @@ async fn deliver_webhooks(app: &App) -> Result<u64> {
 }
 
 async fn ting_proof(app: &App, scope: &str) -> Result<String> {
-    let mut ask = IssueAppVerification::default();
-    ask.receiving_app = "ting".into();
-    ask.scopes = vec![scope.into()];
-    ask.access_ttl_seconds = Some(300);
+    let ask = IssueAppVerification { receiving_app: "ting".into(), scopes: vec![scope.into()], access_ttl_seconds: Some(300) };
     let proof = serde_json::to_value(app.app().issue_app_verification(&ask, None).await?).map_err(|_| internal())?;
     Ok(proof["proof_token"].as_str().or(proof["token"].as_str()).ok_or_else(internal)?.to_owned())
 }
