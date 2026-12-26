@@ -50,6 +50,7 @@ All are environment variables, read when the server starts. `src/endpoints.rs` h
 | `PAYMENTS_DATABASE_URL` | The database. Required. |
 | `PAYMENTS_BIND` | Where to listen, `0.0.0.0:8080` by default |
 | `PAYMENTS_DB_CONNECTIONS` | Most database connections of one copy, 5 by default and 2 at least. Whoever waits 5 seconds for a free one gets `busy`. |
+| `PAYMENTS_TIMER` | `on` by default. With `off` the server does nothing by itself: no renewal, no charge, no webhook, no notification. For a practice copy of real data ([deploy/pods](../../deploy/pods/README.md)). |
 | `PAYMENTS_DRAIN_SECONDS` | How long a copy that is stopping still takes requests, 5 by default. Meanwhile `/readyz` says 503. |
 | `SILICON_PAYMENTS_BACKEND_URL` | This server's own address |
 | `SILICON_PAYMENTS_URL` | The site's address. Browser changes are accepted only from it, and sign-in returns to it. |

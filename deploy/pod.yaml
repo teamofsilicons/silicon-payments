@@ -13,10 +13,11 @@ needs:
   valkey: false
   other: []
 env:
-  PAYMENTS_ENVIRONMENT: production. Always set it. It refuses to start without live Razorpay keys, and /v1/dev/* does not exist
+  PAYMENTS_ENVIRONMENT: production. Always set it. It refuses to start without live Razorpay keys, and /v1/dev/* does not exist. staging in a practice copy, which refuses live keys
   PAYMENTS_DELIVERY: live. local would only write notifications down and never send them
   PAYMENTS_ADMINS: Account uuids of the people who run Payments, with commas between them
   PAYMENTS_DB_CONNECTIONS: Most database connections of one copy. 5 when it is not set, 2 at least
+  PAYMENTS_TIMER: on when it is not set. off in a practice copy. Then it renews, charges and sends nothing by itself
   PAYMENTS_DRAIN_SECONDS: How long a copy that stops still takes requests while the load balancer notices. 5 when it is not set
   PAYMENTS_LOG: How much is logged. info when it is not set
   SILICON_PAYMENTS_BACKEND_URL: This backend's own address
@@ -38,11 +39,15 @@ secrets:
   - PAYMENTS_ADDRESS
   - PAYMENTS_POSTMARK_TOKEN
 migrate_secrets: [PAYMENTS_DATABASE_URL]
+# A practice copy gets a made-up value for these, and needs PAYMENTS_ENVIRONMENT=staging and PAYMENTS_TIMER=off as well
+# (deploy/pods/README.md). Without the timer turned off it would send webhooks to real sellers.
+practice_stand_ins: [RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, PAYMENTS_POSTMARK_TOKEN]
 # It also starts without PAYMENTS_ADMINS and the three PAYMENTS_ values printed on invoices, but then nobody can run it
 # and invoices are incomplete. So they are not optional here.
 optional:
   - PAYMENTS_DB_CONNECTIONS
   - PAYMENTS_DRAIN_SECONDS
+  - PAYMENTS_TIMER
   - PAYMENTS_LOG
   - SILICON_PAYMENTS_BACKEND_URL
   - SILICON_PAYMENTS_URL

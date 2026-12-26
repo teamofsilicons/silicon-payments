@@ -305,6 +305,16 @@ async fn serve() -> anyhow::Result<()> {
             "production needs live Razorpay keys, RAZORPAY_WEBHOOK_SECRET, and Razorpay's own API address"
         );
     }
+    anyhow::ensure!(
+        cfg.environment == "production" || !cfg.rzp_key_id.starts_with("rzp_live_"),
+        "A live Razorpay key belongs in production only. A practice copy gets made-up values and PAYMENTS_TIMER=off"
+    );
+    // Off for a practice copy of real data: the timed work charges cards and writes to sellers and customers.
+    let timer = match env("PAYMENTS_TIMER", "on").as_str() {
+        "on" => true,
+        "off" => false,
+        _ => anyhow::bail!("PAYMENTS_TIMER must be on or off"),
+    };
     // Two at least: a pass of the timed work keeps one for its lock and needs another for its work. Nothing else ever
     // waits for a second connection, or for another service, while it holds one: that is what keeps few enough.
     let connections = number("PAYMENTS_DB_CONNECTIONS", 5, 2..=100)?;
@@ -337,7 +347,17 @@ async fn serve() -> anyhow::Result<()> {
         .with_state(app.clone());
     let listener = tokio::net::TcpListener::bind(env("PAYMENTS_BIND", "0.0.0.0:8080")).await?;
     tracing::info!(address=%listener.local_addr()?, environment = app.config.environment, "Silicon Payments listening");
-    let timed = tokio::spawn(worker::run(app.clone()));
+    if !timer {
+        tracing::warn!("PAYMENTS_TIMER is off: this copy does no timed work, so it renews, charges and sends nothing by itself");
+    }
+    let timed = tokio::spawn({
+        let app = app.clone();
+        async move {
+            if timer {
+                worker::run(app).await;
+            }
+        }
+    });
     let (close, closed) = tokio::sync::oneshot::channel::<()>();
     let mut server = tokio::spawn(axum::serve(listener, router).with_graceful_shutdown(async { closed.await.unwrap_or(()) }).into_future());
     tokio::select! {
