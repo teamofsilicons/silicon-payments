@@ -67,10 +67,14 @@ jobs:
       - name: Show the checks on this run's page
         if: ${{ !cancelled() }}
         run: |
-          show() { [ -z "$3" ] || echo "::$1 title=$2::$(head -c 50000 <<<"$3" | sed 's/%/%25/g; s/\r//g' | sed -z 's/\n/%0A/g')"; }
-          for file in server image tests can-it-fail; do
-            text="$RUNNER_TEMP/$file.txt"; [ -f "$text" ] || continue
-            show error "$file: failed" "$(grep -E '^(FAIL|error|Traceback|[A-Za-z]*Error)|^=== .*FAILED|panicked' "$text" || true)"
-            show notice "$file: passed" "$(grep -E '^PASS|^      (Image|Idle|Slowest)|checks passed|^test result|^ALL |^It can fail' "$text" || true)"
-            if grep -qE '^(Traceback|error)|The test did not' "$text"; then show warning "$file: its last lines" "$(tail -25 "$text")"; fi
+          cd "$RUNNER_TEMP"
+          [ ! -f tests.txt ] || awk '/^=== [a-z-]*[.]sh$/ { name = $2 ".txt" } name { print > name }' tests.txt
+          # GitHub keeps the first 4096 characters.
+          show() { [ -z "$3" ] || echo "::$1 title=$2::$(cut -c1-600 <<<"$3" | head -c 4000 | sed 's/%/%25/g; s/\r//g' | sed -z 's/\n/%0A/g')"; }
+          for name in server image two-copies.sh api-test.sh practice.sh crash.sh old-data.sh can-it-fail; do
+            text="$name.txt"; [ -f "$text" ] || continue
+            failed=$(grep -E '^(FAIL|error|Traceback|[A-Za-z.]*(Error|Refused|Expired))|FAILED|panicked' "$text" || true)
+            show error "$name: failed" "$failed"
+            show notice "$name: $(grep -c '^PASS' "$text") passed" "$(grep -E '^PASS|^      (Image|Idle|Slowest)|^test result|^It can fail' "$text" || true)"
+            if [ -n "$failed" ]; then show warning "$name: its last lines" "$(tail -25 "$text" | tail -c 3900)"; fi
           done
