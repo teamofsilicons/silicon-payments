@@ -110,7 +110,7 @@ def accounts():
         sorted(x["id"] for x in people) == sorted([bot["id"], b["id"]]) and all(set(x) == {"id", "uuid", "display_name", "pfp_url"} for x in people), people)
 
     first, second = p.auth.split(" ", 1)[1], q.auth.split(" ", 1)[1]
-    browser = lambda current, rest="": {"cookie": f"sp_session={current}; sp_accounts={rest}", "origin": API}
+    browser = lambda current, rest="": {"cookie": f"sp_session={current}; sp_accounts={rest}", "origin": PAGES}
     status, listed, _ = http("GET", f"{API}/v1/auth/accounts", headers=browser(first, second))
     check("The other account signed in on the browser is listed", status == 200 and [x["id"] for x in listed["accounts"]] == [b["id"]], listed)
     status, _, got = http("POST", f"{API}/v1/auth/switch", {"account_uuid": b["uuid"]}, browser(first, second))

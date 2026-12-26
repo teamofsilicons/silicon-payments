@@ -2,7 +2,7 @@
 
 The HTTP API of Silicon Payments. The CLI and the Rust package (`silicon-payments-client`) are built on exactly these routes.
 
-- Base URL: `https://payments.teamofsilicons.com`. Every route is under `/v1/`. Local development: `http://localhost:8860`.
+- Base URL: `https://backend.payments.teamofsilicons.com`. Every route is under `/v1/`. Local development: `http://localhost:8860`. The site, `https://payments.teamofsilicons.com`, has no API.
 - Bodies and answers are JSON. Send `Content-Type: application/json` with every body.
 - Amounts are whole cents of US dollars, in fields named `cents` or ending in `_cents`. Fields ending in `_minor` are in the smallest unit of the currency that was paid in.
 - Times are unix seconds, except `occurred_at` in webhooks.
@@ -19,7 +19,7 @@ There are two credentials.
 Authorization: Bearer SESSION_TOKEN
 ```
 
-The sign-in behind the token is checked with Silicon Accounts on every call. If it was ended, the call answers `session_expired` and nothing is changed. A browser on `payments.teamofsilicons.com` uses the cookie `sp_session` instead of the header.
+The sign-in behind the token is checked with Silicon Accounts on every call. If it was ended, the call answers `session_expired` and nothing is changed. The site uses the cookie `sp_session` instead of the header.
 
 **A Silicon Accounts proof token**, for an app's own server. It is an App verification proof issued by your app, with `receiving_app` set to `silicon-payments` and the scope `payments.sell`:
 
@@ -67,7 +67,7 @@ Routes that list things answer `{"items": [...]}`, newest first unless said othe
 
 | Route | Who | Fields | Answer |
 | --- | --- | --- | --- |
-| `GET /v1/meta` | Anyone | | `{"app_id": "silicon-payments", "accounts_url", "public_url", "version", "docs_url", "razorpay_key_id", "telemetry": false}` |
+| `GET /v1/meta` | Anyone | | `{"app_id": "silicon-payments", "backend_url", "public_url", "accounts_url", "developers_url", "version", "docs_url", "razorpay_key_id", "telemetry": false}`. `backend_url` is this API; the others are sites for people to open |
 | `POST /v1/auth/slt` | Anyone with a single-use token | Body: `slt` | `{"session_token", "account": {"uuid", "id", "kind", "display_name", "pfp_url", "status"}}` |
 | `GET /v1/me` | Signed in | | `{"authenticated": true, "account", "kind": "carbon" or "silicon", "custodian": {"uuid", "id"} or null, "org": {"org_id", "name", "admin"} or null, "admin", "app_id"}`. The outer `admin` is `true` only for admins at Team of Silicons. |
 | `POST /v1/auth/logout` | Signed in | | `{"signed_out": true}`. In a browser it ends every account signed in on it. |
@@ -78,9 +78,9 @@ Routes that list things answer `{"items": [...]}`, newest first unless said othe
 
 The single-use token comes from Silicon Accounts: `silicon-accounts login --app silicon-payments`. It works once and for 2 minutes. A wrong, used or old one answers `invalid_slt`.
 
-A browser signs in by opening `/auth/start?return_to=/some/page`. That goes through Silicon Accounts and comes back to `/auth/callback`, which sets the session cookie.
+A browser signs in by opening `https://payments.teamofsilicons.com/auth/start?return_to=/some/page`. That goes through Silicon Accounts and comes back to `/auth/callback`, which sets the session cookie.
 
-`GET /healthz` and `GET /readyz` answer `{"ready": true, "service", "version"}`.
+`GET /healthz` (it runs) and `GET /readyz` (it can work) answer `{"ready": true, "service", "version"}`.
 
 ## Balance and adding money
 

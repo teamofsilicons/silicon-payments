@@ -1,0 +1,80 @@
+# Every change to the backend: its own tests, the image for ARM Linux once, and all backend tests with exactly that image
+# (deploy/pods/README.md). It publishes and deploys nothing, needs no secret, and calls no live service.
+name: Pod
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "migrations/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "deploy/pods/**"
+      - "deploy/pod.yaml"
+      - ".github/workflows/pod.yml"
+      - "!**/*.md"
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "migrations/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "deploy/pods/**"
+      - "deploy/pod.yaml"
+      - ".github/workflows/pod.yml"
+      - "!**/*.md"
+
+permissions:
+  contents: read
+
+# One run at a time per branch. A newer one stops the older.
+concurrency:
+  group: pod-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pod:
+    name: Image and backend tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust version in rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Rust tests
+        run: cargo test --workspace --locked 2>&1 | tee "$RUNNER_TEMP/server.txt"
+      - name: Build the image
+        run: docker build --progress plain -t silicon-payments-pod . 2>&1 | tee "$RUNNER_TEMP/image.txt"
+      - name: Test exactly this image
+        run: bash deploy/pods/test.sh silicon-payments-pod 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+      - name: Prove that the test can fail
+        run: bash deploy/pods/can-it-fail.sh silicon-payments-pod 2>&1 | tee "$RUNNER_TEMP/can-it-fail.txt"
+      # So nobody has to open the logs to see what was checked. Nothing in them is secret: every value is made for this run.
+      - name: Show the checks on this run's page
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP"
+          [ ! -f tests.txt ] || awk '/^=== [a-z-]*[.]sh$/ { name = $2 ".txt" } name { print > name }' tests.txt
+          # GitHub keeps the first 4096 characters.
+          show() { [ -z "$3" ] || echo "::$1 title=$2::$(cut -c1-600 <<<"$3" | head -c 4000 | sed 's/%/%25/g; s/\r//g' | sed -z 's/\n/%0A/g')"; }
+          for name in server image two-copies.sh api-test.sh practice.sh crash.sh old-data.sh can-it-fail; do
+            text="$name.txt"; [ -f "$text" ] || continue
+            failed=$(grep -E '^(FAIL|error|Traceback|[A-Za-z.]*(Error|Refused|Expired))|FAILED|panicked' "$text" || true)
+            show error "$name: failed" "$failed"
+            show notice "$name: $(grep -c '^PASS' "$text") passed" "$(grep -E '^PASS|^      (Image|Idle|Slowest)|^test result|^It can fail' "$text" || true)"
+            if [ -n "$failed" ]; then show warning "$name: its last lines" "$(tail -25 "$text" | tail -c 3900)"; fi
+          done

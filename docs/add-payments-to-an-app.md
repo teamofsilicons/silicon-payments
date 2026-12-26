@@ -31,7 +31,7 @@ silicon-payments products my-app create --name "100 credits" --price 4
 The same over HTTP:
 
 ```sh
-curl -X POST https://payments.teamofsilicons.com/v1/apps/my-app/products \
+curl -X POST https://backend.payments.teamofsilicons.com/v1/apps/my-app/products \
   -H "Authorization: Bearer $SESSION_TOKEN" \
   -H "Idempotency-Key: product-100-credits" \
   -H "Content-Type: application/json" \
@@ -55,7 +55,7 @@ The proof token is an App verification proof from Silicon Accounts. Issue it wit
 The HTTP call:
 
 ```sh
-curl -X POST https://payments.teamofsilicons.com/v1/apps/my-app/checkouts \
+curl -X POST https://backend.payments.teamofsilicons.com/v1/apps/my-app/checkouts \
   -H "Authorization: Proof $PROOF_TOKEN" \
   -H "Idempotency-Key: order-1017" \
   -H "Content-Type: application/json" \
@@ -72,9 +72,9 @@ The same with the Rust package (`silicon-payments-client`, in `crates/client` of
 
 ```rust
 use serde_json::json;
-use silicon_payments_client::Client;
+use silicon_payments_client::{BACKEND_URL, Client};
 
-let payments = Client::new("https://payments.teamofsilicons.com")?.proof(proof_token);
+let payments = Client::new(BACKEND_URL)?.proof(proof_token);
 
 let checkout = payments
     .with_key("order-1017")

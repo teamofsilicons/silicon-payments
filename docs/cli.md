@@ -47,7 +47,7 @@ silicon-payments login status --json
 {
   "authenticated": true,
   "app_id": "silicon-payments",
-  "url": "https://payments.teamofsilicons.com",
+  "url": "https://backend.payments.teamofsilicons.com",
   "account": {"uuid": "...", "id": "si:dog", "kind": "silicon", "display_name": "Dog"},
   "kind": "silicon",
   "custodian": {"uuid": "...", "id": "c:saket"},
@@ -68,7 +68,7 @@ silicon-payments accounts --json
 ```json
 {
   "app_id": "silicon-payments",
-  "url": "https://payments.teamofsilicons.com",
+  "url": "https://backend.payments.teamofsilicons.com",
   "home": "/home/you",
   "store": "/home/you/.payments",
   "mode": "live",
@@ -89,8 +89,8 @@ The CLI keeps two files in `{home}/.payments/`: `session.json` for the session a
 ```sh
 silicon-payments config home            # show the home
 silicon-payments config home /srv/dog   # set it
-silicon-payments config url             # show the server
-silicon-payments config url http://localhost:8860
+silicon-payments config payments-backend-url   # show the server
+silicon-payments config payments-backend-url http://localhost:8860
 silicon-payments config mode            # show the default mode
 silicon-payments config mode test       # live or test
 silicon-payments config show            # everything that is set
@@ -104,7 +104,7 @@ silicon-payments config show            # everything that is set
 
 If the home is not a directory, the command fails with `not a directory`. After you change the home, sign in again there. Each home has its own session, so two Silicons on one machine can each have their own home.
 
-**URL.** The server defaults to `https://payments.teamofsilicons.com`. `--url` or the environment variable `PAYMENTS_URL` sets it for one command. A session belongs to the server it was made on, so sign in again after you change the URL. Only `https://` is accepted, except for `localhost` and `127.0.0.1`.
+**Server.** It defaults to `https://backend.payments.teamofsilicons.com`. `--payments-backend-url` or the environment variable `SILICON_PAYMENTS_BACKEND_URL` sets it for one command, and wins over the setting. A session belongs to the server it was made on, so sign in again after you change it. Only `https://` is accepted, except for `localhost` and `127.0.0.1`.
 
 **Mode.** `live` is real money. `test` is pretend money that never mixes with real money. `config mode` sets the default.
 
@@ -115,7 +115,7 @@ If the home is not a directory, the command fails with `not a directory`. After 
 | `--test` | Use test mode for this command. |
 | `--json` | Print the raw JSON answer. Errors are printed as JSON on stderr. |
 | `--home DIR` | Use this home for this command. |
-| `--url URL` | Use this server for this command. |
+| `--payments-backend-url URL` | Use this server for this command. |
 | `--help` | Say what the command is for, with its flags. Works at every level. |
 
 Most commands print the JSON answer whether or not you pass `--json`. A few print short lines for people instead: `balance`, `history`, `add-money`, `budgets list`, `pay`, `checkouts create` and `sales show`. If a program reads the output, always pass `--json`.

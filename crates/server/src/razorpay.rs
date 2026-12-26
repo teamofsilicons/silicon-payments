@@ -10,6 +10,11 @@ fn hmac_hex(secret: &str, message: &[u8]) -> String {
 fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }
+/// Whether Razorpay refused an order because its receipt was used before ("Duplicate request").
+fn repeated(why: &str) -> bool {
+    let why = why.to_ascii_lowercase();
+    why.contains("duplicate") || why.contains("receipt")
+}
 /// The `v1=` signature Silicon Payments webhooks carry: the Silicon Accounts scheme.
 pub fn sign_webhook(secret: &str, timestamp: i64, body: &str) -> String {
     format!("v1={}", hmac_hex(secret, format!("{timestamp}.{body}").as_bytes()))
@@ -60,6 +65,19 @@ impl App {
             body.extend(extra.clone());
         }
         self.rzp(reqwest::Method::POST, "orders", Some(body)).await
+    }
+    /// The order of a charge nobody is there to confirm. Its receipt is made from what the charge is for, and Razorpay
+    /// refuses a receipt it has seen: the second line of defence behind our own `charge_key`. `None`: it was already asked.
+    pub async fn rzp_order_once(&self, amount: i64, currency: &str, charge_key: &str, notes: Value) -> Result<Option<Value>> {
+        // Razorpay takes 40 characters.
+        match self.rzp_order(amount, currency, &hash(charge_key)[..40], json!({"notes":notes})).await {
+            Ok(order) => Ok(Some(order)),
+            Err(e) if e.code == "gateway_refused" && repeated(&e.message) => {
+                tracing::warn!(charge = charge_key, "Razorpay already has an order for this charge, so it is not asked for again");
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
     }
     pub async fn rzp_payment(&self, id: &str) -> Result<Value> {
         self.rzp(reqwest::Method::GET, &format!("payments/{id}?expand[]=card"), None).await
@@ -177,6 +195,12 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_used_receipt_is_not_a_failed_charge() {
+        assert!(repeated("Razorpay said: Duplicate request") && repeated("The receipt was already used"));
+        assert!(!repeated("Razorpay said: Order amount less than minimum amount allowed"));
+        assert_eq!(hash("renewal:sub_1:1767225600")[..40].len(), 40);
+    }
     #[test]
     fn signatures() {
         // Razorpay's documented scheme: HMAC-SHA256 of "order|payment" with the key secret.

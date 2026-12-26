@@ -11,7 +11,7 @@ An error is an HTTP status of 400 or above, with this JSON body:
   "error": {
     "code": "not_enough_balance",
     "message": "The Silicon Balance has $3.00 and this costs $4.00. Nothing was charged.",
-    "hint": "Pay the missing amount at the checkout, or add money on payments.teamofsilicons.com.",
+    "hint": "Pay the missing amount at the checkout, or add money on the Silicon Payments site.",
     "data": {"have_cents": 300, "need_cents": 400, "short_cents": 100}
   }
 }
@@ -51,9 +51,13 @@ A request whose body is not JSON, or that lacks `Content-Type: application/json`
 | `not_found` | 404 | There is no such API endpoint. | Check the path against [API](api.md). |
 | `invalid_origin` | 403 | A browser sent a change from another site. | Call the API from your server, not from a page on another origin. |
 | `origin_required` | 403 | A change came with the browser session cookie but no `Origin` and no `Authorization` header. | Send `Authorization: Bearer ...`. |
+| `sealed_with_another_key` | 500 | The server was started with another encryption key than the one this was saved with. Nothing was changed. | Only whoever runs the server can put this right. |
 | `internal_error` | 500 | The request could not be completed. | Retry. If it stays, report it: `silicon-payments report`. |
 | `database_error` | 500 | The change could not be saved. Nothing was charged. | Retry with the same key. |
-| `database_unavailable` | 503 | Only from `/healthz` and `/readyz`: the database is not ready. | Wait. |
+| `busy` | 503 | Too much was asked for at once. | Retry in a moment with the same key. |
+| `database_unavailable` | 503 | Only from `/readyz`: the database is not ready. | Wait. |
+| `database_not_migrated` | 503 | Only from `/readyz`: the tables are older than the server. | Run `payments-api migrate`. |
+| `stopping` | 503 | Only from `/readyz`: this copy of the server is stopping. Another one answers. | Nothing. |
 | `service_unavailable` | 503 | A connected service could not be reached. | Retry. |
 | `accounts_unavailable` | 503 | Silicon Accounts could not be reached, so nothing was changed. | Retry in a moment with the same key. |
 | `organizations_unavailable` | 503 | Silicon Organizations could not be reached, so nothing was changed. | Retry in a moment with the same key. |
@@ -62,7 +66,7 @@ A request whose body is not JSON, or that lacks `Content-Type: application/json`
 
 | Code | Status | When it happens | What to do |
 | --- | --- | --- | --- |
-| `sign_in_required` | 401 | There is no session token, or it is not a known session. | Sign in: `silicon-payments login --slt TOKEN`. In a browser open `/auth/start`. |
+| `sign_in_required` | 401 | There is no session token, or it is not a known session. | Sign in: `silicon-payments login --slt TOKEN`. In a browser open `https://payments.teamofsilicons.com/auth/start`. |
 | `session_expired` | 401 | The session was signed out, or Silicon Accounts ended the sign-in. Nothing was changed. | Sign in again. |
 | `invalid_slt` | 401 | The single-use token is not for Silicon Payments, was already used, or is older than 2 minutes. | Get a new one with `silicon-accounts login --app silicon-payments` and use it straight away. |
 | `account_not_found` | 404 | A `c:id`, `si:id` or uuid you named does not exist or was deleted. | Check the id. |
@@ -200,7 +204,7 @@ These never come from the server. The package and the CLI make them when a call 
 | Code | When it happens | What to do |
 | --- | --- | --- |
 | `unreachable` | The server could not be reached, or did not answer in time. | Check the URL and your connection, then retry. With the same idempotency key a retry never repeats a change. |
-| `invalid_url` | The server URL is not `https://`. Plain `http` is only accepted for `localhost` and `127.0.0.1`. | Fix the URL: `silicon-payments config url`. |
+| `invalid_url` | The server URL is not `https://`. Plain `http` is only accepted for `localhost` and `127.0.0.1`. | Fix the URL: `silicon-payments config payments-backend-url`. |
 | `unexpected_response` | The server answered with an error status and no error body. The `status` is the one it sent. | Check that the URL points at Silicon Payments. |
 | `sign_in_required` | The CLI has no session for this server in this home. | `silicon-payments login --slt TOKEN`. |
 | `slt_required` | `login` was run with neither `--slt` nor `--slt-stdin`, or with both. | Give exactly one. |
@@ -215,7 +219,7 @@ These never come from the server. The package and the CLI make them when a call 
 
 ## Only for Team of Silicons
 
-The admin routes have a few codes of their own. You will not meet them through the CLI or the package: `admin_only` (403), `seller_not_found` (404), `balance_not_found` (404), `budget_not_found` (404), `payout_not_found` (404), `wrong_status` (409), `nothing_to_send_back` (409) and `refund_unclear` (409: Razorpay stopped answering, so look at the payment there before trying again).
+The admin routes have a few codes of their own. You will not meet them through the CLI or the package: `admin_only` (403), `seller_not_found` (404), `balance_not_found` (404), `budget_not_found` (404), `payout_not_found` (404), `wrong_status` (409), `nothing_to_send_back` (409), `refund_unclear` (409: Razorpay stopped answering, so look at the payment there before trying again), `refund_incomplete` (409: one part was sent back and a later one was not; `sent` and `not_sent_cents` say which, and the rest is a new change with a new key) and `refund_not_returned` (409: Razorpay sent nothing, and this part could not be returned to the balance either, so it has to be done by hand).
 
 Five more codes are used inside the server when it charges a card or UPI approval on its own, for a renewal or an auto top-up. They are never returned by a route. Their message becomes the reason a subscription went past due or an auto top-up failed: `over_approval`, `needs_bank_approval`, `charge_not_confirmed` (Razorpay did not confirm the charge within 3 days), `charge_failed` and `already_charged` (a renewal is charged once, and the balance was still short).
 

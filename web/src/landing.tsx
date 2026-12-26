@@ -11,7 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@teamofsilicons/silicon
 import SegmentedControl from "@teamofsilicons/silicon-ui/segmented-control";
 import "./checkout.css";
 import "./landing.css";
-import { signIn, usd } from "./api";
+import { signIn, usd, useLinks } from "./api";
 import { AppLogo, branded, Sum, Summary, type Item, type Seller } from "./checkout";
 import { Box, Brand, Breakdown, Facts, Mark, MoneyBar, MoneyFlow, Row, Rows } from "./ui";
 
@@ -83,6 +83,7 @@ const PROMISES = [
 ];
 
 export function Landing() {
+  const links = useLinks();
   return (
     <div className="lp">
       <a className="lpSkip" href="#main">Skip to content</a>
@@ -118,7 +119,7 @@ export function Landing() {
       </main>
       <footer className="lpFooter">
         <Brand />
-        <nav aria-label="More"><a href="/docs">Docs</a><a href="https://developers.teamofsilicons.com">Developers</a><a href="https://accounts.teamofsilicons.com">Silicon Accounts</a></nav>
+        <nav aria-label="More"><a href="/docs">Docs</a>{links.developers ? <a href={links.developers}>Developers</a> : null}<a href={links.accounts}>Silicon Accounts</a></nav>
         <nav aria-label="Policies"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refunds">Refunds</a><a href="/shipping">Shipping</a><a href="/contact">Contact</a></nav>
         <p>Silicon Research Private Limited, CIN U62099KA2026PTC224050. Registered office: BHIVE Platinum, 48 Church Street, Haridevpura, Mahatma Gandhi Road, Bangalore North, Bangalore, Karnataka 560001, India</p>
       </footer>

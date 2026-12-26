@@ -7,7 +7,7 @@ token belongs to the customer, is confirmed, and allows the amount), pays the re
 and answers in the shape Razorpay documents. So the server's own success path runs against a real test payment.
 
     python3 scripts/razorpay_standin.py &                                   # port 8861
-    PAYMENTS_RAZORPAY_URL=http://127.0.0.1:8861/v1 python3 scripts/dev.py api
+    PAYMENTS_RAZORPAY_URL=http://127.0.0.1:8864/v1 python3 scripts/dev.py api
     python3 scripts/acceptance.py mandates
 
 It can also lose or change one answer, which test mode never does and a live network sometimes will: POST /fault with
@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import lab
 
-PORT = 8861
+PORT = 8864
 FAULTS = []
 
 

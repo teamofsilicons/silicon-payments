@@ -1,0 +1,77 @@
+# What this backend needs to run as a pod, in our own small format. The infrastructure project turns it into Kubernetes
+# files. Names and meanings only: no value here is a secret or an address of the live system.
+# Last updated: 2026-12-26
+name: payments
+group: core
+host: backend.payments.teamofsilicons.com
+serve: ["/server", "serve"]
+migrate: ["/server", "migrate"]
+port: 8080
+needs:
+  postgres: true
+  files: []
+  valkey: false
+  other: []
+env:
+  PAYMENTS_ENVIRONMENT: production. Always set it. It refuses to start without live Razorpay keys, and /v1/dev/* does not exist. staging in a practice copy, which refuses live keys
+  PAYMENTS_DELIVERY: live. local would only write notifications down and never send them
+  PAYMENTS_ADMINS: Account uuids of the people who run Payments, with commas between them
+  PAYMENTS_DB_CONNECTIONS: Most database connections of one copy. 5 when it is not set, 2 at least
+  PAYMENTS_TIMER: on when it is not set. off in a practice copy. Then it renews, charges and sends nothing by itself
+  PAYMENTS_DRAIN_SECONDS: How long a copy that stops still takes requests while the load balancer notices. 5 when it is not set
+  PAYMENTS_LOG: How much is logged. info when it is not set
+  SILICON_PAYMENTS_BACKEND_URL: This backend's own address
+  SILICON_PAYMENTS_URL: The website. Browser changes are taken only from it, and sign-in returns to it
+  SILICON_ACCOUNTS_BACKEND_URL: Where Accounts answers
+  SILICON_ORGANIZATIONS_BACKEND_URL: Where Organizations answers
+  SILICON_APPS_BACKEND_URL: Where Apps answers
+  SILICON_TING_BACKEND_URL: Where Ting answers
+  SILICON_DEVELOPERS_URL: Where app authors manage their apps, as a link
+secrets:
+  - PAYMENTS_DATABASE_URL
+  - PAYMENTS_ENCRYPTION_KEY
+  - PAYMENTS_APP_SECRET
+  - RAZORPAY_KEY_ID
+  - RAZORPAY_KEY_SECRET
+  - RAZORPAY_WEBHOOK_SECRET
+  - PAYMENTS_GSTIN
+  - PAYMENTS_LEGAL_NAME
+  - PAYMENTS_ADDRESS
+  - PAYMENTS_POSTMARK_TOKEN
+migrate_secrets: [PAYMENTS_DATABASE_URL]
+# A practice copy gets a made-up value for every secret but the address of its own database. It also needs
+# PAYMENTS_ENVIRONMENT=staging and PAYMENTS_TIMER=off (deploy/pods/README.md).
+practice_stand_ins:
+  - PAYMENTS_ENCRYPTION_KEY   # 32 random bytes as base64, or it doesn't start
+  - PAYMENTS_APP_SECRET
+  - RAZORPAY_KEY_ID           # anything that doesn't start with rzp_live_
+  - RAZORPAY_KEY_SECRET
+  - RAZORPAY_WEBHOOK_SECRET
+  - PAYMENTS_GSTIN
+  - PAYMENTS_LEGAL_NAME
+  - PAYMENTS_ADDRESS
+  - PAYMENTS_POSTMARK_TOKEN
+# It also starts without PAYMENTS_ADMINS and the three PAYMENTS_ values printed on invoices, but then nobody can run it
+# and invoices are incomplete. So they are not optional here.
+optional:
+  - PAYMENTS_DB_CONNECTIONS
+  - PAYMENTS_DRAIN_SECONDS
+  - PAYMENTS_TIMER
+  - PAYMENTS_LOG
+  - SILICON_PAYMENTS_BACKEND_URL
+  - SILICON_PAYMENTS_URL
+  - SILICON_ACCOUNTS_BACKEND_URL
+  - SILICON_ORGANIZATIONS_BACKEND_URL
+  - SILICON_APPS_BACKEND_URL
+  - SILICON_TING_BACKEND_URL
+  - SILICON_DEVELOPERS_URL
+  - PAYMENTS_POSTMARK_TOKEN   # without it emails wait in the outbox, as today
+calls: [accounts, organizations, apps, ting]
+size: { cpu: 100m, memory: 64Mi, memory_limit: 256Mi, tmp: 1Mi }
+scale: { min: 1, max: 6, cpu_percent: 70 }
+live_connections: false
+jobs: []                      # the timed work runs inside the server, once over all copies
+max_request_mb: 1
+max_request_seconds: 60       # adding money asks Razorpay several times, one after the other
+stop_seconds: 30
+data_today: postgres on the server

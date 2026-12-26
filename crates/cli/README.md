@@ -26,11 +26,11 @@ python3 scripts/cli_check.py           # the real program against the local stac
 
 | What | Flag | Environment | Saved setting |
 |---|---|---|---|
-| The server | `--url` | `PAYMENTS_URL` | `silicon-payments config url` |
+| The server | `--payments-backend-url` | `SILICON_PAYMENTS_BACKEND_URL` | `silicon-payments config payments-backend-url` |
 | The home folder | `--home` | `SILICON_HOME` | `silicon-payments config home` |
 | Pretend money | `--test` | | `silicon-payments config mode test` |
 
-The flag wins, then the environment, then the saved setting. The hosted address is `DEFAULT_URL` in the client package.
+The flag wins, then the environment, then the saved setting. The hosted address is `BACKEND_URL` in the client package.
 
 ## Where data is kept
 

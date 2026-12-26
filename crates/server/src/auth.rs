@@ -6,8 +6,7 @@ use axum::{
     http::HeaderValue,
     response::Redirect,
 };
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use silicon_accounts_client::{ProofVerification, types::ProofKind};
+use silicon_accounts_client::{AuthorizeParams, ProofVerification, pkce_pair, types::ProofKind};
 use std::collections::HashMap;
 
 pub const SIGN_IN_SECONDS: i64 = 600;
@@ -30,32 +29,23 @@ pub fn routes() -> Router<App> {
 pub async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
     if !matches!(req.method().as_str(), "GET" | "HEAD" | "OPTIONS") {
         if let Some(origin) = req.headers().get("origin") {
-            if origin.to_str().ok() != Some(app.config.public_url.as_str()) {
+            if origin.to_str().ok() != Some(app.config.endpoints.pages.as_str()) {
                 return Error::new(403, "invalid_origin", "This origin cannot change Silicon Payments.").into_response();
             }
         } else if cookie(req.headers(), COOKIE).is_some() && header(req.headers(), "authorization").is_none() {
             return Error::new(403, "origin_required", "Browser changes require the same origin.").into_response();
         }
     }
-    let page = !req.uri().path().starts_with("/v1/");
     let mut response = next.run(req).await;
     for (name, value) in [
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("x-frame-options", "DENY"),
-        // Razorpay's checkout is the only outside code and frame; account pictures and app logos may be remote.
-        (
-            "content-security-policy",
-            "default-src 'self'; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
-             font-src 'self' data: https://fonts.gstatic.com; script-src 'self' https://checkout.razorpay.com; \
-             frame-src https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://lumberjack.razorpay.com https://api.razorpay.com; \
-             object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-        ),
+        // There are no pages here, only answers.
+        ("content-security-policy", "default-src 'none'; frame-ancestors 'none'"),
+        ("cache-control", "no-store"),
     ] {
         response.headers_mut().insert(name, HeaderValue::from_static(value));
-    }
-    if !page {
-        response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
     }
     response
 }
@@ -76,7 +66,7 @@ pub fn credential(headers: &HeaderMap) -> Option<String> {
 fn set_cookie(app: &App, name: &str, value: &str, age: i64) -> String {
     format!(
         "{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{}",
-        if app.config.public_url.starts_with("https://") { "; Secure" } else { "" }
+        if app.config.endpoints.pages.starts_with("https://") { "; Secure" } else { "" }
     )
 }
 
@@ -176,7 +166,7 @@ pub async fn resolve(app: &App, id: &str) -> Result<Value> {
 /// Remembers every Silicon a Carbon is custodian of, as Silicon Accounts lists them: one that never signed in
 /// here can then be given a budget, and one that was deleted or moved to another custodian stops being offered.
 pub async fn remember_silicons(app: &App, carbon: &str) -> Result<()> {
-    let url = format!("{}/v1/accounts/{carbon}/silicons", app.config.accounts_url.trim_end_matches('/'));
+    let url = format!("{}/v1/accounts/{carbon}/silicons", app.config.endpoints.accounts_backend);
     let (mut listed, mut cursor) = (Vec::new(), None::<String>);
     loop {
         let mut request = app.http.get(&url).basic_auth(APP_ID, Some(&app.config.app_secret)).query(&[("limit", "200")]);
@@ -217,36 +207,77 @@ pub async fn label(db: impl sqlx::PgExecutor<'_>, uuid: &str) -> String {
         .unwrap_or_else(|| uuid.to_owned())
 }
 
+/// The tokens of a sign-in, refreshed when they are about to end. No database connection is held while Silicon
+/// Accounts answers, and of all copies one refreshes: a refresh token works once, and using it again signs everybody out.
 async fn tokens(app: &App, session_hash: &str) -> Result<Value> {
-    let sign_in = || Error::new(401, "sign_in_required", "Sign in to Silicon Payments.")
-        .hint("In a browser open /auth/start. In the CLI run `silicon-payments login --slt TOKEN`.");
-    let mut tx = app.db.begin().await?;
-    let row = sqlx::query("SELECT tokens,expires_at,revoked FROM sessions WHERE hash=$1 FOR UPDATE")
+    let give_up = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    while tokio::time::Instant::now() < give_up {
+        if let Some(tokens) = fresh_tokens(app, session_hash).await? {
+            return Ok(tokens);
+        }
+        if let Some(lease) = app.lease(&format!("refresh:{session_hash}"), 45).await? {
+            let (mine, session) = (app.clone(), session_hash.to_owned());
+            // On its own task: Accounts has already ended the old token, so a caller that hangs up must not lose the new one.
+            let refreshed = app.life.spawn(async move {
+                let refreshed = refresh(&mine, &session).await;
+                mine.give_back(lease).await;
+                refreshed
+            });
+            if let Err(e) = refreshed.await.unwrap_or_else(|_| Err(internal())) {
+                // The version before this one refreshes without a lease. While both run, it may just have done so.
+                return fresh_tokens(app, session_hash).await?.ok_or(e);
+            }
+            continue;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Err(Error::new(503, "accounts_unavailable", "Silicon Accounts could not be reached, so nothing was changed.")
+        .hint("Retry in a moment with the same Idempotency-Key."))
+}
+/// The saved sign-in: (its tokens as they are saved, opened, when they end).
+async fn saved_tokens(app: &App, session_hash: &str) -> Result<(String, Value, i64)> {
+    let row = sqlx::query("SELECT tokens,expires_at,revoked FROM sessions WHERE hash=$1 AND accounts=$2")
         .bind(session_hash)
-        .fetch_optional(&mut *tx)
+        .bind(&app.config.endpoints.accounts_backend)
+        .fetch_optional(&app.db)
         .await?
-        .ok_or_else(sign_in)?;
+        .ok_or_else(|| {
+            Error::new(401, "sign_in_required", "Sign in to Silicon Payments.")
+                .hint("In a browser open /auth/start. In the CLI run `silicon-payments login --slt TOKEN`.")
+        })?;
     if row.get::<bool, _>("revoked") {
         return Err(Error::new(401, "session_expired", "This sign-in has ended.").hint("Sign in again."));
     }
-    let mut v = app.unseal(row.get("tokens"))?;
-    let mut expires = row.get::<i64, _>("expires_at");
+    let sealed: String = row.get("tokens");
+    // Like one that has ended, so nobody is stuck. The row stays as it is.
+    let tokens = app.unseal(&sealed).map_err(|_| Error::new(401, "session_expired", "This sign-in can't be used here.").hint("Sign in again."))?;
+    Ok((sealed, tokens, row.get("expires_at")))
+}
+async fn fresh_tokens(app: &App, session_hash: &str) -> Result<Option<Value>> {
+    let (_, tokens, expires) = saved_tokens(app, session_hash).await?;
     // Real time, not the test clock: Accounts decides when a token ends.
-    let real_now = chrono::Utc::now().timestamp();
-    if expires <= real_now + 60 {
-        let refresh = string(&v, "refresh_token")?;
-        let response = app.app().refresh_with_key(refresh, &format!("payments-refresh:{}", hash(refresh))).await?;
-        v = serde_json::to_value(response).map_err(|_| internal())?;
-        expires = expiry(&v);
-        sqlx::query("UPDATE sessions SET tokens=$2,expires_at=$3 WHERE hash=$1")
-            .bind(session_hash)
-            .bind(app.seal(&v)?)
-            .bind(expires)
-            .execute(&mut *tx)
-            .await?;
+    Ok((expires > chrono::Utc::now().timestamp() + 60).then_some(tokens))
+}
+async fn refresh(app: &App, session_hash: &str) -> Result<()> {
+    let (sealed, old, expires) = saved_tokens(app, session_hash).await?;
+    if expires > chrono::Utc::now().timestamp() + 60 {
+        return Ok(());
     }
-    tx.commit().await?;
-    Ok(v)
+    let token = string(&old, "refresh_token")?;
+    // The same key for the same token: after a lost answer, or a copy that died here, Accounts gives the same new tokens again.
+    let response = app.app().refresh_with_key(token, &format!("payments-refresh:{}", hash(token))).await?;
+    let new = serde_json::to_value(response).map_err(|_| internal())?;
+    let (saved, expires) = (app.seal(&new)?, expiry(&new));
+    // Only over the tokens it was made from, never over newer ones.
+    pod::write_down(|| {
+        sqlx::query("UPDATE sessions SET tokens=$2,expires_at=$3 WHERE hash=$1 AND tokens=$4")
+            .bind(session_hash)
+            .bind(&saved)
+            .bind(expires)
+            .bind(&sealed)
+            .execute(&app.db)
+    })
+    .await
 }
 fn expiry(v: &Value) -> i64 {
     v["access_token_expires_at"]
@@ -258,12 +289,12 @@ fn expiry(v: &Value) -> i64 {
 
 /// The org this account works for, from Silicon Organizations, checked with the account's own sign-in.
 async fn org_of(app: &App, access_token: &str) -> Result<Option<Org>> {
-    if app.config.organizations_url.is_empty() {
+    if app.config.endpoints.organizations_backend.is_empty() {
         return Ok(None);
     }
     let response = app
         .http
-        .get(format!("{}/v1/integrations/{APP_ID}/me", app.config.organizations_url))
+        .get(format!("{}/v1/integrations/{APP_ID}/me", app.config.endpoints.organizations_backend))
         .bearer_auth(access_token)
         .send()
         .await?;
@@ -284,7 +315,7 @@ pub async fn org_members(app: &App, actor: &Actor) -> Result<Vec<Value>> {
     let Some(org) = &actor.org else { return Ok(vec![]) };
     let response = app
         .http
-        .get(format!("{}/v1/integrations/{APP_ID}/orgs/{}", app.config.organizations_url, org.id))
+        .get(format!("{}/v1/integrations/{APP_ID}/orgs/{}", app.config.endpoints.organizations_backend, org.id))
         .bearer_auth(&actor.access_token)
         .send()
         .await?;
@@ -347,19 +378,19 @@ pub async fn is_author(app: &App, actor: &Actor, app_id: &str) -> Result<bool> {
 }
 /// The published apps this account is an author of. Without Silicon Apps the list is only empty: any app can still be opened by its id.
 pub async fn apps_of(app: &App, uuid: &str) -> Vec<Value> {
-    if app.config.apps_url.is_empty() {
+    if app.config.endpoints.apps_backend.is_empty() {
         return vec![];
     }
-    let Ok(response) = app.http.get(format!("{}/v1/authors/{uuid}?limit=100", app.config.apps_url)).send().await else { return vec![] };
+    let Ok(response) = app.http.get(format!("{}/v1/authors/{uuid}?limit=100", app.config.endpoints.apps_backend)).send().await else { return vec![] };
     let v: Value = response.json().await.unwrap_or_default();
     v["items"].as_array().into_iter().flatten().filter(|a| a["app_id"].is_string())
         .map(|a| json!({"app_id":a["app_id"],"name":a["name"],"logo_url":a["logo"].as_str().filter(|l| l.starts_with("https://"))})).collect()
 }
 pub async fn authors(app: &App, app_id: &str) -> Result<Vec<Value>> {
-    if app.config.apps_url.is_empty() {
+    if app.config.endpoints.apps_backend.is_empty() {
         return Ok(vec![]);
     }
-    let response = app.http.get(format!("{}/v1/apps/{app_id}/authors", app.config.apps_url)).send().await?;
+    let response = app.http.get(format!("{}/v1/apps/{app_id}/authors", app.config.endpoints.apps_backend)).send().await?;
     if response.status() == StatusCode::NOT_FOUND {
         return Ok(vec![]);
     }
@@ -371,12 +402,13 @@ async fn store_session(app: &App, token: &str, v: &Value) -> Result<Value> {
     let info = app.app().userinfo(string(v, "access_token")?).await?;
     let profile = serde_json::to_value(info.account).map_err(|_| internal())?;
     save_identity(app, &profile, None).await?;
-    sqlx::query("INSERT INTO sessions(hash,owner,tokens,created_at,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(hash) DO NOTHING")
+    sqlx::query("INSERT INTO sessions(hash,owner,tokens,created_at,expires_at,accounts) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(hash) DO NOTHING")
         .bind(hash(token))
         .bind(string(&profile, "uuid")?)
         .bind(app.seal(v)?)
         .bind(now())
         .bind(expiry(v))
+        .bind(&app.config.endpoints.accounts_backend)
         .execute(&app.db)
         .await?;
     Ok(profile)
@@ -386,66 +418,91 @@ fn own_page(path: &str) -> bool {
     path.starts_with('/') && !path.starts_with("//") && path.len() <= 2_000 && !path.contains(|c: char| c == '\\' || c.is_control())
 }
 async fn start(State(app): State<App>, Query(q): Query<HashMap<String, String>>) -> Result<Response> {
-    let (state, verifier, token) = (random(), random(), random());
+    let (state, pkce, token) = (random(), pkce_pair(), random());
+    let mut asked = AuthorizeParams::new(APP_ID, format!("{}/auth/callback", app.config.endpoints.pages))
+        .scopes(["profile", "email", "timezone"])
+        .state(&state)
+        .pkce(&pkce);
+    asked.prompt = q.get("prompt").filter(|p| matches!(p.as_str(), "login" | "select_account")).cloned();
+    let url = app.accounts.authorize_url(&asked).await?;
     let return_to = q.get("return_to").filter(|p| own_page(p)).cloned().unwrap_or("/".into());
     sqlx::query("INSERT INTO oauth_flows(state_hash,verifier,session_token,return_to,created_at) VALUES($1,$2,$3,$4,$5)")
         .bind(hash(&state))
-        .bind(app.seal(&json!({"verifier":verifier}))?)
+        .bind(app.seal(&json!({"verifier":pkce.verifier}))?)
         .bind(app.seal(&json!({"token":token}))?)
         .bind(return_to)
         .bind(now())
         .execute(&app.db)
         .await?;
-    let mut url = url::Url::parse(&format!("{}/authorize", app.config.accounts_url.trim_end_matches('/'))).map_err(|_| internal())?;
-    url.query_pairs_mut().extend_pairs([
-        ("client_id", APP_ID),
-        ("redirect_uri", &format!("{}/auth/callback", app.config.public_url)),
-        ("response_type", "code"),
-        ("scope", "profile email timezone"),
-        ("state", state.as_str()),
-        ("code_challenge", &URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))),
-        ("code_challenge_method", "S256"),
-    ]);
-    if let Some(prompt) = q.get("prompt").filter(|p| matches!(p.as_str(), "login" | "select_account")) {
-        url.query_pairs_mut().append_pair("prompt", prompt);
-    }
     let mut r = Redirect::to(url.as_str()).into_response();
     r.headers_mut().insert("set-cookie", set_cookie(&app, "sp_login", &state, SIGN_IN_SECONDS).parse().map_err(|_| internal())?);
     Ok(r)
+}
+/// Makes the session of a sign-in that comes back from Accounts, once, whichever copies the browser reaches.
+/// Answers its token and the page to return to.
+async fn finish_sign_in(app: &App, flow: &str, code: Option<String>) -> Result<(String, String)> {
+    let mut mine = None;
+    for _ in 0..150 {
+        let row = sqlx::query("SELECT verifier,session_token,return_to,finished FROM oauth_flows WHERE state_hash=$1 AND created_at>$2")
+            .bind(flow)
+            .bind(now() - SIGN_IN_SECONDS)
+            .fetch_optional(&app.db)
+            .await?
+            .ok_or_else(|| Error::new(400, "expired_state", "This sign-in expired. Start again."))?;
+        let saved = app.unseal(row.get("session_token"))?;
+        let token = string(&saved, "token")?.to_owned();
+        if row.get::<bool, _>("finished") {
+            if let Some(lease) = mine {
+                app.give_back(lease).await;
+            }
+            return Ok((token, row.get("return_to")));
+        }
+        let code = code.as_deref().ok_or_else(|| Error::new(400, "sign_in_cancelled", "Sign-in was cancelled. Please try again."))?;
+        if mine.is_none() {
+            // The browser may ask twice, and reach two copies. One finishes it, the other waits for that. No connection is held.
+            mine = app.lease(&format!("sign-in:{flow}"), 45).await?;
+            if mine.is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            continue;
+        }
+        let verifier = app.unseal(row.get("verifier"))?;
+        let made = async {
+            let response = app
+                .app()
+                .exchange_code_with_key(
+                    code,
+                    &format!("{}/auth/callback", app.config.endpoints.pages),
+                    Some(string(&verifier, "verifier")?),
+                    &format!("payments-code:{}", hash(code)),
+                )
+                .await?;
+            store_session(app, &token, &serde_json::to_value(response).map_err(|_| internal())?).await?;
+            sqlx::query("UPDATE oauth_flows SET finished=true WHERE state_hash=$1").bind(flow).execute(&app.db).await?;
+            Ok(())
+        }
+        .await;
+        if let Err(e) = made {
+            if let Some(lease) = mine {
+                app.give_back(lease).await;
+            }
+            return Err(e);
+        }
+    }
+    Err(Error::new(503, "accounts_unavailable", "Silicon Accounts could not be reached, so nothing was changed.").hint("Restart sign-in."))
 }
 async fn callback(State(app): State<App>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Result<Response> {
     let state = q.get("state").ok_or_else(|| Error::new(400, "invalid_state", "Restart sign-in."))?;
     if cookie(&h, "sp_login").as_deref() != Some(state) {
         return Err(Error::new(400, "invalid_state", "This sign-in belongs to another browser. Restart sign-in."));
     }
-    let mut tx = app.db.begin().await?;
-    let row = sqlx::query("SELECT * FROM oauth_flows WHERE state_hash=$1 AND created_at>$2 FOR UPDATE")
-        .bind(hash(state))
-        .bind(now() - SIGN_IN_SECONDS)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| Error::new(400, "expired_state", "This sign-in expired. Start again."))?;
-    let saved = app.unseal(row.get("session_token"))?;
-    let token = string(&saved, "token")?;
-    if !row.get::<bool, _>("finished") {
-        let code = q.get("code").ok_or_else(|| Error::new(400, "sign_in_cancelled", "Sign-in was cancelled. Please try again."))?;
-        let verifier = app.unseal(row.get("verifier"))?;
-        let response = app
-            .app()
-            .exchange_code_with_key(
-                code,
-                &format!("{}/auth/callback", app.config.public_url),
-                Some(string(&verifier, "verifier")?),
-                &format!("payments-code:{}", hash(code)),
-            )
-            .await?;
-        store_session(&app, token, &serde_json::to_value(response).map_err(|_| internal())?).await?;
-        sqlx::query("UPDATE oauth_flows SET finished=true WHERE state_hash=$1").bind(hash(state)).execute(&mut *tx).await?;
-    }
-    tx.commit().await?;
+    let (mine, code, flow) = (app.clone(), q.get("code").cloned(), hash(state));
+    // On its own task: the code works once, so a browser that hangs up must not lose what it was exchanged for.
+    let (token, return_to) = app.life.spawn(async move { finish_sign_in(&mine, &flow, code).await }).await.unwrap_or_else(|_| Err(internal()))?;
+    let token = token.as_str();
     // The account that was signed in until now stays on this browser, to switch back to.
     let kept = others(&app, cookie(&h, COOKIE).into_iter().chain(remembered(&h)).collect(), token).await?;
-    let mut r = Redirect::to(row.get::<String, _>("return_to").as_str()).into_response();
+    let mut r = Redirect::to(&return_to).into_response();
     set_accounts(&app, &mut r, token, kept.iter().map(|(t, _)| t.as_str()))?;
     Ok(r)
 }
@@ -455,7 +512,8 @@ fn remembered(h: &HeaderMap) -> Vec<String> {
 /// Of these session tokens, the ones still signed in: one per account, never `current`'s own account. (token, account uuid)
 async fn others(app: &App, tokens: Vec<String>, current: &str) -> Result<Vec<(String, String)>> {
     let owner = |token: String| async move {
-        sqlx::query_scalar::<_, String>("SELECT owner FROM sessions WHERE hash=$1 AND NOT revoked").bind(hash(&token)).fetch_optional(&app.db).await
+        sqlx::query_scalar::<_, String>("SELECT owner FROM sessions WHERE hash=$1 AND accounts=$2 AND NOT revoked")
+            .bind(hash(&token)).bind(&app.config.endpoints.accounts_backend).fetch_optional(&app.db).await
     };
     let mine = owner(current.to_owned()).await?;
     let mut kept: Vec<(String, String)> = vec![];
@@ -481,7 +539,7 @@ async fn accounts(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let current = cookie(&h, COOKIE).ok_or_else(|| Error::new(401, "sign_in_required", "Sign in to Silicon Payments."))?;
     let mut list = vec![];
     for (_, uuid) in others(&app, remembered(&h), &current).await? {
-        list.extend(sqlx::query_scalar::<_, Value>("SELECT profile FROM identities WHERE uuid=$1").bind(uuid).fetch_optional(&app.db).await?);
+        list.extend(sqlx::query_scalar::<_, Value>("SELECT profile FROM identities WHERE uuid=$1").bind(uuid).fetch_optional(&app.db).await?.map(endpoints::photos));
     }
     Ok(Json(json!({"accounts":list})))
 }

@@ -25,7 +25,7 @@ import { Switch } from "@teamofsilicons/silicon-ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@teamofsilicons/silicon-ui/tabs";
 import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
 import "./seller.css";
-import { api, cents, country, day, flag, navigate, paid as paidIn, percent, setMode, time, usd, usdShort, useLoad, useMode, words, type Mode } from "./api";
+import { api, cents, country, day, flag, navigate, paid as paidIn, percent, setMode, time, usd, usdShort, useLinks, useLoad, useMode, words, type Mode } from "./api";
 import { AppLogo, CheckoutPreview, type Item, type Seller as Brand } from "./checkout";
 import { byNumber, countries } from "./geo";
 import { until } from "./home";
@@ -580,7 +580,8 @@ function Product(props: Props & { id: string }) {
   const test = useTest(props);
   const [made, setMade] = useState<any>(null);
   const { act, busy, error } = useAct();
-  const snippet = `curl -X POST "${location.origin}/v1/apps/${app}/checkouts" \\
+  const { backend } = useLinks();
+  const snippet = `curl -X POST "${backend}/v1/apps/${app}/checkouts" \\
   -H "Authorization: Proof $PROOF_TOKEN" \\
   -H "Idempotency-Key: order-1017" \\
   -H "Content-Type: application/json" \\

@@ -4,7 +4,7 @@ Last updated: 2026-12-26
 
 ## What this is
 
-The backend of Silicon Payments: one Rust program, `payments-api`, with the API, the ledger and the timed jobs. The website, the `silicon-payments` command, other apps' backends and Razorpay call it. All money and all data go through here.
+The backend of Silicon Payments: one Rust program, `payments-api`, with the API, the ledger and the timed jobs. The website's own server code, the `silicon-payments` command, other apps' backends and Razorpay call it. It has no pages. All money and all data go through here.
 
 ## How it works
 
@@ -22,7 +22,7 @@ Then one of four files answers:
 | `src/seller.rs` | `/v1/apps/{app}/*`: products, checkouts, customers, refunds, earnings, payouts, webhook, analytics, org funds | An app's backend, or one of its authors |
 | `src/admin.rs` | `/v1/admin/*` | Admins at Team of Silicons |
 
-`/healthz` and `/readyz` check the database. `/v1/meta` says which version and addresses this server has. Every endpoint is described in [docs/api.md](../../docs/api.md); there is no OpenAPI file.
+`payments-api migrate` brings the database up to date and ends. `payments-api serve` is the server; it never changes the tables. `/healthz` says that the program runs and asks nobody. `/readyz` says that it can work: its database answers and is up to date, and it is not stopping. `/v1/meta` says which version and addresses this server has. Every endpoint is described in [docs/api.md](../../docs/api.md); there is no OpenAPI file.
 
 - **Money** moves only in `src/ledger.rs`. Each function runs in one database transaction, locks the balance first, and writes the history in the same transaction. `src/money.rs` has the rules that need no database: fees, currencies, smallest amounts and periods.
 - **Razorpay** (`src/razorpay.rs`) only brings money in and sends refunds back. A top-up counts once Razorpay confirms it, and one payment is never added twice.
@@ -41,31 +41,38 @@ python3 scripts/acceptance.py           # every rule, against the local stack an
 
 ## Settings and addresses
 
-All are environment variables, read in `main()` in `src/main.rs`. That is also where the default addresses are.
+All are environment variables, read when the server starts. `src/endpoints.rs` has every address and its default; the rest are read in `main()` in `src/main.rs`.
 
 | Setting | What it does |
 |---|---|
 | `PAYMENTS_ENCRYPTION_KEY` | 32 bytes in base64. Seals saved sign-ins, saved answers and payout details. Required. |
 | `PAYMENTS_APP_SECRET` | This app's secret at Silicon Accounts. Required. |
-| `PAYMENTS_DATABASE_URL`, `PAYMENTS_BIND` | The database, and where to listen |
-| `PAYMENTS_PUBLIC_URL` | The site's address. Browser changes are accepted only from it, and sign-in returns to it. |
-| `PAYMENTS_ACCOUNTS_URL`, `PAYMENTS_ORGANIZATIONS_URL`, `PAYMENTS_APPS_URL`, `PAYMENTS_TING_URL` | The other Silicon services |
-| `PAYMENTS_WEB_DIR` | The built website, which this server can also serve |
+| `PAYMENTS_DATABASE_URL` | The database. Required. |
+| `PAYMENTS_BIND` | Where to listen, `0.0.0.0:8080` by default |
+| `PAYMENTS_DB_CONNECTIONS` | Most database connections of one copy, 5 by default and 2 at least. Whoever waits 5 seconds for a free one gets `busy`. |
+| `PAYMENTS_TIMER` | `on` by default. With `off` the server does nothing by itself: no renewal, no charge, no webhook, no notification. For a practice copy of real data ([deploy/pods](../../deploy/pods/README.md)). |
+| `PAYMENTS_DRAIN_SECONDS` | How long a copy that is stopping still takes requests, 5 by default. Meanwhile `/readyz` says 503. |
+| `SILICON_PAYMENTS_BACKEND_URL` | This server's own address |
+| `SILICON_PAYMENTS_URL` | The site's address. Browser changes are accepted only from it, and sign-in returns to it. |
+| `SILICON_ACCOUNTS_BACKEND_URL` | Silicon Accounts. The server asks it where people sign in. |
+| `SILICON_ORGANIZATIONS_BACKEND_URL`, `SILICON_APPS_BACKEND_URL`, `SILICON_TING_BACKEND_URL` | The other Silicon services. With another Accounts than ours they are off until you name them. |
+| `SILICON_DEVELOPERS_URL` | Where app authors manage their apps, as a link |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Razorpay |
-| `PAYMENTS_RAZORPAY_URL`, `PAYMENTS_FX_URL` | Razorpay's API and the exchange rates. Changed only by tests. |
-| `PAYMENTS_ENVIRONMENT` | `production` refuses to start without `https` addresses, live Razorpay keys and Razorpay's own address. The `/v1/dev/*` routes exist only outside production. |
+| `PAYMENTS_RAZORPAY_URL`, `PAYMENTS_FX_URL`, `PAYMENTS_POSTMARK_URL` | Razorpay's API, the exchange rates and Postmark. Changed only by tests. |
+| `PAYMENTS_ENVIRONMENT` | `production`, `staging` or `development`; `production` when it is not set. `production` refuses to start without `https` addresses, live Razorpay keys and Razorpay's own address. The `/v1/dev/*` routes exist only outside production. |
 | `PAYMENTS_DELIVERY` | `local` keeps every notification on this machine |
 | `PAYMENTS_ADMINS` | Account uuids of admins, with commas between them |
 | `PAYMENTS_POSTMARK_TOKEN` | Email. Without it only Silicon Ting is used. |
 | `PAYMENTS_GSTIN`, `PAYMENTS_LEGAL_NAME`, `PAYMENTS_ADDRESS` | Printed on invoices |
-| `PAYMENTS_LOG` | How much is logged, `info` by default |
+| `PAYMENTS_LOG` | How much is logged, `info` by default. One JSON object per line. |
 
 ## Where data is kept
 
-In Postgres. The tables are in [`migrations/`](../../migrations), which the server applies by itself when it starts. The history is only ever added to.
+In Postgres. The tables are in [`migrations/`](../../migrations), which `payments-api migrate` applies. Run it before a new version starts: `/readyz` says 503 `database_not_migrated` until then. The version before must keep working on the changed tables, so a change only adds. The history is only ever added to.
 
 ## Things that surprise people
 
+- Several copies run side by side ([deploy/pods/README.md](../../deploy/pods/README.md)). Nothing is kept in memory that another copy would need, no transaction is open while another service is asked, and work on a timer claims its rows first (`src/worker.rs`, `src/pod.rs`).
 - Amounts are whole cents of dollars. Test mode is pretend money in the same tables, with `mode` = `test`, and never mixes with real money.
 - A Silicon has no balance of its own. It spends from its custodian's balance, through a budget.
 - An older server does not start on a database that a newer one has changed. See [deploy/README.md](../../deploy/README.md) before going back a release.

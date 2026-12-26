@@ -1,0 +1,26 @@
+# Only what the server is built from goes into the image's build.
+.git
+.github
+.claude
+.dev
+.env*
+.DS_Store
+target
+artifacts
+**/node_modules
+**/dist
+**/__pycache__
+*.db
+*.db-*
+*.dump
+*.pem
+*.key
+web
+docs
+understanding
+scripts
+deploy
+# The image brings its own Rust. Without this it would download the pinned one again.
+rust-toolchain.toml
+# Written by a test run
+result*

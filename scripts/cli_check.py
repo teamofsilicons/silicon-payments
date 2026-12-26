@@ -18,7 +18,7 @@ VERBOSE = "-v" in sys.argv
 
 def cli(home, *args, stdin=None, fail=False, env=None):
     """Runs the CLI. Returns parsed JSON when the output is JSON, else the text. `fail=True` expects exit 1 and returns stderr."""
-    done = subprocess.run([str(BIN), "--home", home, "--url", API, *args], input=stdin, capture_output=True, text=True, env=env)
+    done = subprocess.run([str(BIN), "--home", home, "--payments-backend-url", API, *args], input=stdin, capture_output=True, text=True, env=env)
     if VERBOSE:
         print(f"$ silicon-payments {' '.join(args)}\n{done.stdout}{done.stderr}")
     if (done.returncode != 0) != fail:

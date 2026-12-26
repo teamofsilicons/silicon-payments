@@ -142,11 +142,11 @@ async fn history(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Js
 /// What `cents` dollars cost in the buyer's own currency at today's rate, before they pay.
 async fn quote(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Json<Value>> {
     actor(&app, &h).await?;
-    let cents = q.get("cents").and_then(|c| c.parse::<i64>().ok()).filter(|c| *c > 0).ok_or_else(|| invalid("cents is required."))?;
+    let cents = q.get("cents").and_then(|c| c.parse::<i64>().ok()).filter(|c| (1..=100_000_000).contains(c)).ok_or_else(|| invalid("cents is required: a whole number from 1 to 100000000."))?;
     let country = country_of(q.get("country").map(String::as_str))?;
     Ok(Json(price(&app, cents, &country).await?))
 }
-fn country_of(country: Option<&str>) -> Result<String> {
+pub fn country_of(country: Option<&str>) -> Result<String> {
     country
         .map(|c| c.trim().to_ascii_uppercase())
         .filter(|c| c.len() == 2 && c.chars().all(|ch| ch.is_ascii_alphabetic()))
@@ -220,7 +220,7 @@ async fn create_topup(State(app): State<App>, h: HeaderMap, Json(body): Json<Val
     if !(floor..=10_000_000).contains(&cents) {
         return Err(invalid(format!("An amount between {} and $100,000.00 can be added at once.", dollars(floor))));
     }
-    let mandate = match (body["autopay"].as_str(), body["auto_topup"].as_bool()) {
+    let mandate = match (body["autopay"].as_str(), flag(&body, "auto_topup")?) {
         (_, Some(true)) => Some("auto_topup"),
         (Some(_), _) if checkout.as_ref().is_some_and(|(_, c)| c.get::<String, _>("kind") == "subscription") => Some("subscription"),
         _ => None,
@@ -285,7 +285,7 @@ async fn create_topup(State(app): State<App>, h: HeaderMap, Json(body): Json<Val
     let topup = ledger::topup_json(&mut tx, &id).await?;
     tx.commit().await?;
     Ok(Json(json!({"topup":for_buyer(topup),"paid":false,
-        "finish_url":format!("{}/add-money/{id}", app.config.public_url),
+        "finish_url":format!("{}/add-money/{id}", app.config.endpoints.pages),
         "razorpay":{"key":app.config.rzp_key_id,"order_id":order_id,"amount":paid_minor,"currency":currency,
             "name":"Silicon Payments","description":description,"customer_id":customer,"recurring":mandate.is_some(),
             "prefill":{"name":a.profile["display_name"],"email":a.email}},
@@ -340,7 +340,7 @@ async fn get_topup(State(app): State<App>, h: HeaderMap, Path(id): Path<String>)
 }
 /// What a buyer is shown never carries what a sale earned the seller or what a top-up cost Team of Silicons.
 fn for_buyer(mut v: Value) -> Value {
-    const PRIVATE: [&str; 12] = ["fee_cents", "fee_bps", "fee_refunded_cents", "fee_returned_cents", "earning_cents", "available_at", "rzp_fee_paise", "rzp_tax_paise", "cost_cents", "fx_loss_cents", "settled_paise", "rzp_customer_id"];
+    const PRIVATE: [&str; 13] = ["charge_key", "fee_cents", "fee_bps", "fee_refunded_cents", "fee_returned_cents", "earning_cents", "available_at", "rzp_fee_paise", "rzp_tax_paise", "cost_cents", "fx_loss_cents", "settled_paise", "rzp_customer_id"];
     match &mut v {
         Value::Object(o) => {
             for key in PRIVATE {
@@ -469,6 +469,10 @@ pub async fn settle(app: &App, topup_id: &str, payment_id: Option<&str>) -> Resu
     }
     let inr = if gateway.is_some() { app.fx("INR").await? } else { 1.0 };
     let mut tx = app.db.begin().await?;
+    // A renewal locks its subscription first and then the balance. The same order here, or the two could wait for each other.
+    if let Some(sub) = t.get::<Option<String>, _>("subscription_id") {
+        sqlx::query("SELECT 1 FROM subscriptions WHERE id=$1 FOR UPDATE").bind(sub).fetch_optional(&mut *tx).await?;
+    }
     let (topup, newly) = ledger::credit_topup(&mut tx, topup_id, gateway.as_ref(), inr).await?;
     let mut out = json!({"topup":topup,"paid":true,"newly_added":newly});
     if newly {
@@ -587,7 +591,7 @@ async fn people(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Jso
     actor(&app, &h).await?;
     let ids: Vec<&str> = q.get("ids").map(|ids| ids.split(',').take(100).collect()).unwrap_or_default();
     let items: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',public_id,'uuid',uuid,'display_name',profile->>'display_name','pfp_url',profile->>'pfp_url') FROM identities WHERE public_id = ANY($1)").bind(&ids).fetch_all(&app.db).await?;
-    Ok(Json(json!({"items":items})))
+    Ok(Json(json!({"items":items.into_iter().map(endpoints::photos).collect::<Vec<_>>()})))
 }
 
 async fn budgets(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Json<Value>> {
@@ -636,6 +640,7 @@ async fn budgets(State(app): State<App>, h: HeaderMap, Query(q): Q) -> Result<Js
             .bind(&balance.owner_id).bind(&balance.id).bind(&balance.owner_kind).bind(&a.uuid).fetch_all(&mut *tx).await?,
     );
     tx.commit().await?;
+    let [items, without] = [items, without].map(|people| people.into_iter().map(endpoints::photos).collect::<Vec<_>>());
     Ok(Json(json!({"items":items,"without_budget":without,"balance_cents":balance.cents,
         "limits":{"max_payment_cents":balance.max_payment_cents,"approval_above_cents":balance.approval_above_cents,"allow_passing":balance.allow_passing}})))
 }
@@ -724,7 +729,7 @@ async fn set_limits(State(app): State<App>, h: HeaderMap, Json(body): Json<Value
         }
     };
     let (max, above) = (limit("max_payment_cents", balance.max_payment_cents)?, limit("approval_above_cents", balance.approval_above_cents)?);
-    let passing = body["allow_passing"].as_bool().unwrap_or(balance.allow_passing);
+    let passing = flag(&body, "allow_passing")?.unwrap_or(balance.allow_passing);
     sqlx::query("UPDATE balances SET max_payment_cents=$2,approval_above_cents=$3,allow_passing=$4 WHERE id=$1")
         .bind(&balance.id).bind(max).bind(above).bind(passing).execute(&mut *tx).await?;
     ledger::record(&mut tx, Entry { kind: "limits_changed", actor: &a.uuid, label: &a.id, balance: Some(&balance.id),
@@ -911,8 +916,8 @@ async fn get_checkout(State(app): State<App>, h: HeaderMap, Path(id): Path<Strin
     let mut out = json!({"checkout":c,"seller":seller::branding(&app, app_id).await?,
         "always_shown":{"sold_by":"Sold by Team of Silicons","paid_with":"Paid with your Silicon Balance"}});
     if c["kind"] == "subscription" {
-        out["mandate"] = json!(format!("By subscribing you agree that {} may be taken from your Silicon Balance every {}, without asking again, until you cancel. You can cancel at any time on payments.teamofsilicons.com; it then stays active until the end of the period already paid for.",
-            dollars(c["cents"].as_i64().unwrap_or(0)), c["period"].as_str().unwrap_or("month")));
+        out["mandate"] = json!(format!("By subscribing you agree that {} may be taken from your Silicon Balance every {}, without asking again, until you cancel. You can cancel at any time on {}; it then stays active until the end of the period already paid for.",
+            dollars(c["cents"].as_i64().unwrap_or(0)), c["period"].as_str().unwrap_or("month"), app.config.endpoints.pages.trim_start_matches("https://")));
     }
     match who {
         Ok(a) => {
@@ -1062,13 +1067,14 @@ async fn set_gstin(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>
 async fn fund_app(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> Result<Json<Value>> {
     let a = actor(&app, &h).await?;
     let (app_id, amount) = (string(&body, "app_id")?, cents(&body, "cents")?);
+    // A mistyped id would hold the money for an app that isn't there. Asked before the balance is locked.
+    let missing = app.accounts.app_public(app_id).await.is_err_and(|e| e.status() == Some(404));
     let mut tx = app.db.begin().await?;
     let balance = managed(&mut tx, &a, body_mode(&body)?).await?;
     if balance.owner_kind != "org" {
         return Err(Error::new(409, "org_only", "Giving money to a specific app is for orgs."));
     }
-    // A mistyped id would hold the money for an app that isn't there.
-    if app.accounts.app_public(app_id).await.is_err_and(|e| e.status() == Some(404)) {
+    if missing {
         return Err(Error::new(404, "app_not_found", format!("There is no app '{app_id}'. Nothing was given.")));
     }
     if balance.cents < amount {

@@ -269,7 +269,7 @@ async fn update_product(State(app): State<App>, h: HeaderMap, Path((app_id, id))
     }
     let product: Option<Value> = sqlx::query_scalar(
         "UPDATE products SET name=COALESCE($3,name),description=COALESCE($4,description),active=COALESCE($5,active) WHERE id=$1 AND app_id=$2 RETURNING to_jsonb(products)")
-        .bind(&id).bind(&app_id).bind(body["name"].as_str()).bind(body["description"].as_str()).bind(body["active"].as_bool())
+        .bind(&id).bind(&app_id).bind(body["name"].as_str()).bind(body["description"].as_str()).bind(flag(&body, "active")?)
         .fetch_optional(&app.db).await?;
     Ok(Json(json!({"product":product.ok_or_else(|| Error::new(404, "product_not_found", "That product does not exist for this app."))?})))
 }
@@ -322,7 +322,7 @@ async fn create_checkout(State(app): State<App>, h: HeaderMap, Path(app_id): Pat
         .bind(if body["metadata"].is_object() { body["metadata"].clone() } else { json!({}) })
         .bind(now()).bind(now() + DAY)
         .fetch_one(&app.db).await?;
-    Ok(Json(json!({"checkout":checkout,"url":format!("{}/checkout/{id}", app.config.public_url),
+    Ok(Json(json!({"checkout":checkout,"url":format!("{}/checkout/{id}", app.config.endpoints.pages),
         "for_silicons":format!("silicon-payments pay {id}"),"expires_in_seconds":DAY})))
 }
 async fn checkouts(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String>, Query(q): Q) -> Result<Json<Value>> {
@@ -442,7 +442,7 @@ async fn cancel_subscription(State(app): State<App>, h: HeaderMap, Path((app_id,
     if !owned {
         return Err(Error::new(404, "subscription_not_found", "That subscription does not exist for this app."));
     }
-    let subscription = ledger::cancel_subscription(&mut tx, &id, body["immediately"] == true, &c.by, &c.label, body["reason"].as_str().unwrap_or("Cancelled by the seller")).await?;
+    let subscription = ledger::cancel_subscription(&mut tx, &id, flag(&body, "immediately")? == Some(true), &c.by, &c.label, body["reason"].as_str().unwrap_or("Cancelled by the seller")).await?;
     tx.commit().await?;
     Ok(Json(json!({"subscription":subscription})))
 }
@@ -455,7 +455,7 @@ async fn renew_subscription(State(app): State<App>, h: HeaderMap, Path((app_id, 
     if !owned {
         return Err(Error::new(404, "subscription_not_found", "That subscription does not exist for this app."));
     }
-    let result = worker::renew_early(&mut tx, &id, body["fail"] == true).await?;
+    let result = worker::renew_early(&mut tx, &id, flag(&body, "fail")? == Some(true)).await?;
     let subscription = ledger::subscription_json(&mut tx, &id).await?;
     tx.commit().await?;
     Ok(Json(json!({"result":result,"subscription":subscription})))
@@ -486,25 +486,35 @@ async fn payouts(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String
 }
 /// What a payout would be: the amount, what it costs to send, and what arrives. The author sees the cost before they confirm.
 async fn quote_payout(app: &App, app_id: &str, country: &str) -> Result<Value> {
-    let (pending, available, _) = earnings_of(&app.db, app_id, "live").await?;
+    let earned = earnings_of(&app.db, app_id, "live").await?;
+    Ok(payout_terms(earned, country, app.fx(money::payout_cost(country).2).await?))
+}
+fn payout_terms((pending, available, _): (i64, i64, i64), country: &str, rate: f64) -> Value {
     let (cost, method, currency) = money::payout_cost(country);
-    let rate = app.fx(currency).await?;
     let net = (available - cost).max(0);
     let arrives = (net as f64 / 100.0 * rate * money::minor_per_unit(currency)).floor() as i64;
-    Ok(json!({"available_cents":available,"pending_cents":pending,"cost_cents":cost,"method":method,"currency":currency,"fx_rate":rate,
+    json!({"available_cents":available,"pending_cents":pending,"cost_cents":cost,"method":method,"currency":currency,"fx_rate":rate,
         "you_receive_minor":arrives,"you_receive":money::format_minor(arrives, currency),
         "cost_note": if cost == 0 { "A bank transfer in India costs nothing.".to_owned() }
             else { format!("A wire outside India has a bank fee ({}) and a CA certificate ({}), taken out of this payout.", dollars(money::WIRE_FEE_CENTS), dollars(money::CA_CERTIFICATE_CENTS)) },
-        "can_request":available >= money::MIN_PAYOUT_CENTS,"minimum_cents":money::MIN_PAYOUT_CENTS}))
+        "can_request":available >= money::MIN_PAYOUT_CENTS,"minimum_cents":money::MIN_PAYOUT_CENTS})
 }
 async fn payout_quote(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String>, Query(q): Q) -> Result<Json<Value>> {
     caller(&app, &h, &app_id, Some("test")).await?;
     let stored: Option<String> = sqlx::query_scalar("SELECT payout_country FROM sellers WHERE app_id=$1").bind(&app_id).fetch_one(&app.db).await?;
-    let country = q.get("country").cloned().or(stored).ok_or_else(|| invalid("country is required until payout details are saved: where the seller's bank account is, like IN or US."))?;
-    Ok(Json(quote_payout(&app, &app_id, &country.to_ascii_uppercase()).await?))
+    let country = match (q.get("country").filter(|c| !c.is_empty()), stored) {
+        (Some(asked), _) => bank_country(asked)?,
+        (None, Some(stored)) => stored,
+        (None, None) => return Err(invalid("country is required until payout details are saved: where the seller's bank account is, like IN or US.")),
+    };
+    Ok(Json(quote_payout(&app, &app_id, &country).await?))
+}
+/// Everything that isn't IN is paid by wire, so what isn't a country at all must not pass for one.
+fn bank_country(country: &str) -> Result<String> {
+    api::country_of(Some(country)).map_err(|_| invalid("country must be the two letter code of the country the bank account is in, like IN or US."))
 }
 fn details_of(body: &Value) -> Result<(Value, String)> {
-    let country = string(body, "country")?.to_ascii_uppercase();
+    let country = bank_country(string(body, "country")?)?;
     let bank = &body["bank"];
     let mut needed = vec!["account_number"];
     needed.push(if country == "IN" { "ifsc" } else { "swift" });
@@ -517,7 +527,8 @@ fn details_of(body: &Value) -> Result<(Value, String)> {
     Ok((json!({"legal_name":string(body, "legal_name")?,"country":country,"bank":bank,"tax":body["tax"]}), country))
 }
 fn masked(details: &Value) -> Value {
-    let tail = |v: &Value| v.as_str().map(|s| format!("••••{}", &s[s.len().saturating_sub(4)..]));
+    // Counted in characters: cut in the middle of one, the answer would fail.
+    let tail = |v: &Value| v.as_str().map(|s| format!("••••{}", s.chars().skip(s.chars().count().saturating_sub(4)).collect::<String>()));
     json!({"legal_name":details["legal_name"],"country":details["country"],
         "bank":{"account_number":tail(&details["bank"]["account_number"]),"ifsc":details["bank"]["ifsc"],"swift":details["bank"]["swift"],"bank_name":details["bank"]["bank_name"]},
         "tax":{"pan":tail(&details["tax"]["pan"]),"tax_id":tail(&details["tax"]["tax_id"])}})
@@ -533,7 +544,11 @@ async fn get_payout_details(State(app): State<App>, h: HeaderMap, Path(app_id): 
 }
 async fn save_details(tx: &mut Tx<'_>, app: &App, c: &Caller, body: &Value, authors: &[String]) -> Result<()> {
     let (details, country) = details_of(body)?;
-    let had: bool = sqlx::query_scalar("SELECT payout_details IS NOT NULL FROM sellers WHERE app_id=$1 FOR UPDATE").bind(&c.app_id).fetch_one(&mut **tx).await?;
+    let old: Option<String> = sqlx::query_scalar("SELECT payout_details FROM sellers WHERE app_id=$1 FOR UPDATE").bind(&c.app_id).fetch_one(&mut **tx).await?;
+    let had = old.is_some();
+    if let Some(old) = old {
+        app.unseal(&old)?;
+    }
     // The 48 hour hold is for a change; the first details hold nothing.
     sqlx::query("UPDATE sellers SET payout_details=$2,payout_country=$3,payout_details_at=CASE WHEN $4 THEN $5 ELSE NULL END WHERE app_id=$1")
         .bind(&c.app_id).bind(app.seal(&details)?).bind(&country).bind(had).bind(now()).execute(&mut **tx).await?;
@@ -561,6 +576,10 @@ async fn set_payout_details(State(app): State<App>, h: HeaderMap, Path(app_id): 
 async fn request_payout(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String>, Json(body): Json<Value>) -> Result<Json<Value>> {
     let c = caller(&app, &h, &app_id, Some("live")).await?;
     let authors = author_uuids(&app, &app_id).await?;
+    // Today's rate can come from another service, so it is asked for before anything is locked.
+    let stored: Option<String> = sqlx::query_scalar("SELECT payout_country FROM sellers WHERE app_id=$1").bind(&app_id).fetch_one(&app.db).await?;
+    let to = if body.get("legal_name").is_some() { bank_country(string(&body, "country")?)? } else { stored.unwrap_or_default() };
+    let rate = app.fx(money::payout_cost(&to).2).await?;
     let mut tx = app.db.begin().await?;
     // Only when asking for the first payout do we ask for their details; they are kept for the next one.
     if body.get("legal_name").is_some() {
@@ -571,6 +590,8 @@ async fn request_payout(State(app): State<App>, h: HeaderMap, Path(app_id): Path
         return Err(Error::new(422, "payout_details_needed", "The first payout needs the seller's details: legal name, bank account, and tax details like PAN for India.")
             .hint("Send legal_name, country, bank{account_number, ifsc | swift} and tax{pan} with this request. They are kept for next time."));
     };
+    // Whoever pays it out has to be able to read them.
+    app.unseal(&details)?;
     if s.get::<bool, _>("payouts_frozen") {
         return Err(Error::new(403, "payouts_frozen", "Payouts for this seller are frozen by Team of Silicons.").hint("Write to Team of Silicons to find out why."));
     }
@@ -579,7 +600,10 @@ async fn request_payout(State(app): State<App>, h: HeaderMap, Path(app_id): Path
             .data(json!({"held_until":changed + 2 * DAY})));
     }
     let country: String = s.get::<Option<String>, _>("payout_country").unwrap_or_default();
-    let quote = quote_payout(&app, &app_id, &country).await?;
+    if country != to {
+        return Err(Error::new(409, "payout_details_changed", "The payout details were changed a moment ago.").hint("Look at them and ask again."));
+    }
+    let quote = payout_terms(earnings_of(&mut *tx, &app_id, "live").await?, &country, rate);
     let (available, cost) = (quote["available_cents"].as_i64().unwrap_or(0), quote["cost_cents"].as_i64().unwrap_or(0));
     if available < money::MIN_PAYOUT_CENTS {
         return Err(Error::new(409, "below_minimum", format!("A payout can be asked for once available earnings reach {}. They are {} now.", dollars(money::MIN_PAYOUT_CENTS), dollars(available)))
@@ -633,9 +657,13 @@ async fn set_webhook(State(app): State<App>, h: HeaderMap, Path(app_id): Path<St
     let c = caller(&app, &h, &app_id, body["mode"].as_str()).await?;
     let url = string(&body, "url")?;
     webhook_url_ok(&app, url)?;
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM webhooks WHERE app_id=$1 AND mode=$2)").bind(&app_id).bind(&c.mode).fetch_one(&app.db).await?;
+    let rotate = flag(&body, "rotate")? == Some(true);
+    let old: Option<String> = sqlx::query_scalar("SELECT secret FROM webhooks WHERE app_id=$1 AND mode=$2").bind(&app_id).bind(&c.mode).fetch_optional(&app.db).await?;
     let mut shown = Value::Null;
-    if !exists || body["rotate"] == true {
+    if old.is_none() || rotate {
+        if let Some(old) = old {
+            app.unseal(&old)?;
+        }
         let secret = format!("whsec_{}", random());
         sqlx::query("INSERT INTO webhooks(app_id,mode,url,secret,updated_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(app_id,mode) DO UPDATE SET url=$3,secret=$4,updated_at=$5")
             .bind(&app_id).bind(&c.mode).bind(url).bind(app.seal(&json!(secret))?).bind(now()).execute(&app.db).await?;

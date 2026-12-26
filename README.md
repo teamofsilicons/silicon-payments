@@ -8,10 +8,10 @@ How money works in the Silicon ecosystem: one Silicon Balance per Carbon and per
 
 | Path | What |
 |---|---|
-| [`crates/server`](crates/server/README.md) | The API, the ledger, Razorpay, webhooks, the daily jobs. Serves `web/dist` too. |
+| [`crates/server`](crates/server/README.md) | The API, the ledger, Razorpay, webhooks, the daily jobs. No pages. |
 | [`crates/client`](crates/client/README.md) | The Rust package apps use. |
 | [`crates/cli`](crates/cli/README.md) | The `silicon-payments` command. Bundles `docs/`. |
-| [`web`](web/README.md) | The site: balance, budgets, requests, checkout, seller Payments pages, the demo shop, admin, docs. |
+| [`web`](web/README.md) | The site: balance, budgets, requests, checkout, seller Payments pages, the demo shop, admin, docs. `web/server` is its own small server code, the only thing pages talk to. |
 | [`docs`](docs/README.md) | Guides and reference, shown at `/docs` and by `silicon-payments docs`. |
 | `scripts` | The local stack and the tests that drive it. |
 | `deploy` | How it runs at https://payments.teamofsilicons.com, with real money: [deploy/README.md](deploy/README.md). |
@@ -25,9 +25,9 @@ Needs Rust, pnpm, Python 3, Postgres 16 (`PG_BIN`), and a checkout of Silicon Ac
 ```sh
 cp .env.example .env                 # put the Razorpay test keys in it
 python3 scripts/dev.py accounts      # own Postgres + a local Silicon Accounts with mocks
-(cd web && pnpm install && pnpm exec vite build)
 cargo build
-python3 scripts/dev.py api           # http://localhost:8860
+python3 scripts/dev.py api           # the server, http://localhost:8860
+(cd web && pnpm install && pnpm dev) # the site, http://localhost:8861; leave it running
 python3 scripts/demo.py              # 45 days of pretend business to look at
 python3 scripts/demo.py session owner   # a session token; set it as the sp_session cookie
 ```
@@ -50,8 +50,8 @@ One Razorpay call has not succeeded on this account yet (see Not done here). To 
 
 ```sh
 python3 scripts/razorpay_standin.py &      # passes everything to Razorpay except payments/create/recurring
-PAYMENTS_RAZORPAY_URL=http://127.0.0.1:8861/v1 python3 scripts/dev.py api
-PAYMENTS_RAZORPAY_URL=http://127.0.0.1:8861/v1 python3 scripts/acceptance.py mandates
+PAYMENTS_RAZORPAY_URL=http://127.0.0.1:8864/v1 python3 scripts/dev.py api
+PAYMENTS_RAZORPAY_URL=http://127.0.0.1:8864/v1 python3 scripts/acceptance.py mandates
 ```
 
 Start the stand-in and run the checks with `STANDIN_WAIT=1` to test the live timing instead: the charge is accepted but the money comes later, so the server has to wait, charge once, and renew when it lands.
