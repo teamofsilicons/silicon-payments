@@ -1,16 +1,42 @@
-# Proves that the server is ready to run as several copies: its own tests, the image for ARM Linux, and two copies side
-# by side (deploy/pods/README.md). It publishes and deploys nothing, needs no secret, and calls no live service.
+# Every change to the backend: its own tests, the image for ARM Linux once, and all backend tests with exactly that image
+# (deploy/pods/README.md). It publishes and deploys nothing, needs no secret, and calls no live service.
 name: Pod
 
 on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "migrations/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "deploy/pods/**"
+      - "deploy/pod.yaml"
+      - ".github/workflows/pod.yml"
+      - "!**/*.md"
   push:
-    branches: [next/pods]
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "migrations/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "deploy/pods/**"
+      - "deploy/pod.yaml"
+      - ".github/workflows/pod.yml"
+      - "!**/*.md"
 
 permissions:
   contents: read
 
+# One run at a time per branch. A newer one stops the older.
 concurrency:
-  group: pod-${{ github.ref }}
+  group: pod-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -30,15 +56,26 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Tests of the server
-        run: cargo test -p silicon-payments-server --locked
+        run: cargo test -p silicon-payments-server --locked 2>&1 | tee "$RUNNER_TEMP/server.txt"
       - name: Build the image
-        run: docker build -t silicon-payments-pod .
+        run: docker build --progress plain -t silicon-payments-pod . 2>&1 | tee "$RUNNER_TEMP/image.txt"
       - name: Test exactly this image
-        run: bash deploy/pods/test.sh silicon-payments-pod
+        run: bash deploy/pods/test.sh silicon-payments-pod 2>&1 | tee "$RUNNER_TEMP/tests.txt"
       # Not finished yet, so it can't fail this run. It moves into test.sh when it passes.
       - name: Test every route of the API
         if: ${{ !cancelled() }}
         continue-on-error: true
-        run: bash deploy/pods/api-test.sh silicon-payments-pod
+        run: bash deploy/pods/api-test.sh silicon-payments-pod 2>&1 | tee "$RUNNER_TEMP/api.txt"
       - name: Prove that the test can fail
-        run: bash deploy/pods/can-it-fail.sh silicon-payments-pod
+        run: bash deploy/pods/can-it-fail.sh silicon-payments-pod 2>&1 | tee "$RUNNER_TEMP/can-it-fail.txt"
+      # So nobody has to open the logs to see what was checked. Nothing in them is secret: every value is made for this run.
+      - name: Show the checks on this run's page
+        if: ${{ !cancelled() }}
+        run: |
+          show() { [ -z "$3" ] || echo "::$1 title=$2::$(head -c 50000 <<<"$3" | sed 's/%/%25/g; s/\r//g' | sed -z 's/\n/%0A/g')"; }
+          for file in server image tests api can-it-fail; do
+            text="$RUNNER_TEMP/$file.txt"; [ -f "$text" ] || continue
+            show error "$file: failed" "$(grep -E '^(FAIL|error|Traceback|[A-Za-z]*Error)|^=== .*FAILED|panicked' "$text" || true)"
+            show notice "$file: passed" "$(grep -E '^PASS|^      (Image|Idle|Slowest)|checks passed|^test result|^ALL |^It can fail' "$text" || true)"
+            if grep -qE '^(Traceback|error)|The test did not' "$text"; then show warning "$file: its last lines" "$(tail -25 "$text")"; fi
+          done
