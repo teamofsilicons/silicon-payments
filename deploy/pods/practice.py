@@ -57,7 +57,10 @@ asks = {"a saved sign-in": ("GET", "/v1/balance", {"authorization": f"Bearer {ri
         "one that has to be refreshed": ("GET", "/v1/balance", {"authorization": f"Bearer {old.token}"}, "", "session_expired"),
         "the same Idempotency-Key again": ("POST", "/v1/topups", {"authorization": f"Bearer {rita.token}", "idempotency-key": "practice-topup"}, json.dumps(TOPUP), CLOSED),
         "the end of a browser sign-in": ("GET", CALLBACK, {"cookie": cookie}, "", CLOSED)}
+# In real data every sign-in was made by the Accounts this copy is pointed at, so it finds them. Here the stand-in made them.
+sql("UPDATE sessions SET accounts='https://backend.accounts.teamofsilicons.com'")
 began, answers = time.monotonic(), inside(*[("practice", m, path, 0, headers, body) for m, path, headers, body, _ in asks.values()])
+sql("UPDATE sessions SET accounts='http://standin:9000'")
 check("The practice copy says cleanly that it can't open them", *clean({k: (status, json.loads(body or "{}").get("error", {}).get("code"), asks[k][4]) for k, (status, body) in zip(asks, answers)}, (time.monotonic() - began) / len(asks)))
 
 # A copy with the same made-up values, but where a new sign-in works, so every route behind one is reached too.
