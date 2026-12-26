@@ -387,7 +387,7 @@ async fn refund(State(app): State<App>, h: HeaderMap, Path((app_id, id)): Path<(
         Some(_) => Some(cents(&body, "cents")?),
     };
     let mut tx = app.db.begin().await?;
-    let refund = ledger::refund(&mut tx, &id, amount, "seller", &c.by, &c.label, body["reason"].as_str().unwrap_or_default(), Some(&app_id)).await?;
+    let refund = ledger::refund(&mut tx, &id, amount, ledger::RefundBy { kind: "seller", id: &c.by, label: &c.label }, body["reason"].as_str().unwrap_or_default(), Some(&app_id)).await?;
     let payment = ledger::payment_json(&mut tx, &id).await?;
     tx.commit().await?;
     Ok(Json(json!({"refund":refund,"payment":payment})))
