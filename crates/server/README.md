@@ -1,0 +1,72 @@
+# Payments server
+
+Last updated: 2026-12-26
+
+## What this is
+
+The backend of Silicon Payments: one Rust program, `payments-api`, with the API, the ledger and the timed jobs. The website, the `silicon-payments` command, other apps' backends and Razorpay call it. All money and all data go through here.
+
+## How it works
+
+A request goes through `src/main.rs`, which holds the settings, the routes and two checks that run around every route:
+
+1. `auth::protect` refuses a browser change that does not come from the site's own address, and adds the security headers.
+2. `idempotent` makes changes safe to repeat. Every change under `/v1/` needs an `Idempotency-Key` header. The first answer is saved in `operations`, and the same key gets the same answer again. Sign-in, the local test routes and Razorpay's webhook are left out.
+
+Then one of four files answers:
+
+| File | Addresses | Who calls it |
+|---|---|---|
+| `src/auth.rs` | `/auth/start`, `/auth/callback`, `/v1/auth/*`, `/v1/me` | Sign-in, for everybody |
+| `src/api.rs` | `/v1/balance`, `history`, `quote`, `topups`, `auto-topup`, `budgets`, `limits`, `requests`, `checkouts`, `payments`, `subscriptions`, `org/*`, `reports`, `razorpay/webhook` | Carbons, Silicons and orgs; Razorpay |
+| `src/seller.rs` | `/v1/apps/{app}/*`: products, checkouts, customers, refunds, earnings, payouts, webhook, analytics, org funds | An app's backend, or one of its authors |
+| `src/admin.rs` | `/v1/admin/*` | Admins at Team of Silicons |
+
+`/healthz` and `/readyz` check the database. `/v1/meta` says which version and addresses this server has. Every endpoint is described in [docs/api.md](../../docs/api.md); there is no OpenAPI file.
+
+- **Money** moves only in `src/ledger.rs`. Each function runs in one database transaction, locks the balance first, and writes the history in the same transaction. `src/money.rs` has the rules that need no database: fees, currencies, smallest amounts and periods.
+- **Razorpay** (`src/razorpay.rs`) only brings money in and sends refunds back. A top-up counts once Razorpay confirms it, and one payment is never added twice.
+- **Who is calling:** a person or a Silicon sends a session token, in a cookie or a header. The server checks the sign-in with Silicon Accounts on every request, so an ended sign-in cannot spend. An app's backend sends an app proof from Silicon Accounts instead.
+- **Timed jobs** (`src/worker.rs`) run inside the same program every 30 seconds: renewals and their reminders, monthly budgets, auto top-ups, webhooks to sellers, notifications, and once a day a check that our records match Razorpay's.
+- **Notifications** (`src/notify.rs`) are written to `outbox` in the same transaction as the change. The jobs then send them through Silicon Ting, and by email when Postmark is set.
+
+## Run and test it
+
+The local stack is in the [main README](../../README.md#run-it-locally). In short: `python3 scripts/dev.py accounts`, `cargo build`, `python3 scripts/dev.py api`. The server is then at http://localhost:8860.
+
+```sh
+cargo test -p silicon-payments-server   # money rules, signatures, sign-in helpers; needs no database
+python3 scripts/acceptance.py           # every rule, against the local stack and Razorpay's test mode
+```
+
+## Settings and addresses
+
+All are environment variables, read in `main()` in `src/main.rs`. That is also where the default addresses are.
+
+| Setting | What it does |
+|---|---|
+| `PAYMENTS_ENCRYPTION_KEY` | 32 bytes in base64. Seals saved sign-ins, saved answers and payout details. Required. |
+| `PAYMENTS_APP_SECRET` | This app's secret at Silicon Accounts. Required. |
+| `PAYMENTS_DATABASE_URL`, `PAYMENTS_BIND` | The database, and where to listen |
+| `PAYMENTS_PUBLIC_URL` | The site's address. Browser changes are accepted only from it, and sign-in returns to it. |
+| `PAYMENTS_ACCOUNTS_URL`, `PAYMENTS_ORGANIZATIONS_URL`, `PAYMENTS_APPS_URL`, `PAYMENTS_TING_URL` | The other Silicon services |
+| `PAYMENTS_WEB_DIR` | The built website, which this server can also serve |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Razorpay |
+| `PAYMENTS_RAZORPAY_URL`, `PAYMENTS_FX_URL` | Razorpay's API and the exchange rates. Changed only by tests. |
+| `PAYMENTS_ENVIRONMENT` | `production` refuses to start without `https` addresses, live Razorpay keys and Razorpay's own address. The `/v1/dev/*` routes exist only outside production. |
+| `PAYMENTS_DELIVERY` | `local` keeps every notification on this machine |
+| `PAYMENTS_ADMINS` | Account uuids of admins, with commas between them |
+| `PAYMENTS_POSTMARK_TOKEN` | Email. Without it only Silicon Ting is used. |
+| `PAYMENTS_GSTIN`, `PAYMENTS_LEGAL_NAME`, `PAYMENTS_ADDRESS` | Printed on invoices |
+| `PAYMENTS_LOG` | How much is logged, `info` by default |
+
+## Where data is kept
+
+In Postgres. The tables are in [`migrations/`](../../migrations), which the server applies by itself when it starts. The history is only ever added to.
+
+## Things that surprise people
+
+- Amounts are whole cents of dollars. Test mode is pretend money in the same tables, with `mode` = `test`, and never mixes with real money.
+- A Silicon has no balance of its own. It spends from its custodian's balance, through a budget.
+- An older server does not start on a database that a newer one has changed. See [deploy/README.md](../../deploy/README.md) before going back a release.
+- If a caller hangs up halfway, the change still finishes. Repeat the call with the same `Idempotency-Key` to get its answer.

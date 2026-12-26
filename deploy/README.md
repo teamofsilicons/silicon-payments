@@ -1,5 +1,7 @@
 # Deployment
 
+Last updated: 2026-12-26
+
 Silicon Payments runs at https://payments.teamofsilicons.com since 2026-12-10, and **takes real money with live Razorpay keys since 2026-12-25**. The site is on Vercel; the API is on its own host at https://backend.payments.teamofsilicons.com, laid out the way Silicon Contacts is (`../silicon-contacts/deploy`). Vercel passes `/v1`, `/auth`, `/healthz` and `/readyz` on to the API (`web/vercel.json`), so the browser only ever talks to payments.teamofsilicons.com and cookies, sign-in and the CLI's address are unchanged.
 
 | What | Where |
