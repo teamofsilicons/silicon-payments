@@ -1,13 +1,12 @@
-# Tests the server, the website and the scripts. Started by hand for now: Actions, Test, Run workflow.
+# Tests the server, the website and the scripts on every pull request and push to main.
 # It never deploys, needs no secret, and never calls Razorpay or a live Silicon service.
 name: Test
 
 on:
   workflow_dispatch:
-  # Switched on for the final system test:
-  # pull_request:
-  # push:
-  #   branches: [main]
+  pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read

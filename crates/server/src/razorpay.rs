@@ -20,6 +20,17 @@ pub fn sign_webhook(secret: &str, timestamp: i64, body: &str) -> String {
     format!("v1={}", hmac_hex(secret, format!("{timestamp}.{body}").as_bytes()))
 }
 
+/// One charge to a card or UPI approval the Carbon gave earlier. `amount` is in the smallest unit of `currency`.
+pub struct Recurring<'a> {
+    pub order: &'a str,
+    pub amount: i64,
+    pub currency: &'a str,
+    pub customer: &'a str,
+    pub token: &'a str,
+    pub email: &'a str,
+    pub description: &'a str,
+}
+
 impl App {
     async fn rzp(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value> {
         if self.config.rzp_key_id.is_empty() {
@@ -112,7 +123,8 @@ impl App {
         Ok(string(&v, "id")?.to_owned())
     }
     /// Charge a card or UPI approval the Carbon gave earlier. Never more than that approval allows.
-    pub async fn rzp_recurring(&self, order: &str, amount: i64, currency: &str, customer: &str, token: &str, email: &str, description: &str) -> Result<Value> {
+    pub async fn rzp_recurring(&self, charge: Recurring<'_>) -> Result<Value> {
+        let Recurring { order, amount, currency, customer, token, email, description } = charge;
         // Nothing is charged yet here, so failing to read the phone number is a plain failure of the charge.
         let found = self.rzp(reqwest::Method::GET, &format!("customers/{customer}"), None).await.map_err(|e| Error { code: "gateway_refused".into(), ..e })?;
         let contact = found["contact"].as_str().unwrap_or_default();

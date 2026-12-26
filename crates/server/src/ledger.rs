@@ -419,9 +419,16 @@ pub async fn payment_json(tx: &mut Tx<'_>, id: &str) -> Result<Value> {
     .ok_or_else(|| Error::new(404, "payment_not_found", "That payment does not exist."))
 }
 
+/// Who sends a payment back. `kind` is "seller" or "admin".
+pub struct RefundBy<'a> {
+    pub kind: &'a str,
+    pub id: &'a str,
+    pub label: &'a str,
+}
 /// A refund goes back to the balance it was paid from and comes out of the seller's earnings. The seller gets
 /// its fee back too: nothing is cut from the buyer or the seller.
-pub async fn refund(tx: &mut Tx<'_>, payment_id: &str, amount: Option<i64>, by_kind: &str, by: &str, by_label: &str, reason: &str, app_scope: Option<&str>) -> Result<Value> {
+pub async fn refund(tx: &mut Tx<'_>, payment_id: &str, amount: Option<i64>, by: RefundBy<'_>, reason: &str, app_scope: Option<&str>) -> Result<Value> {
+    let RefundBy { kind: by_kind, id: by, label: by_label } = by;
     let p = sqlx::query("SELECT app_id,mode,balance_id,budget_id,buyer,cents,fee_cents,refunded_cents,fee_refunded_cents,available_at,description FROM payments WHERE id=$1 FOR UPDATE")
         .bind(payment_id)
         .fetch_optional(&mut **tx)
@@ -491,7 +498,7 @@ pub async fn refund(tx: &mut Tx<'_>, payment_id: &str, amount: Option<i64>, by_k
         kind: "refund", actor: by, label: by_label, balance: Some(&balance.id), app: Some(&app_id), subject: Some(&buyer),
         cents: if to_budget { 0 } else { cents }, reference: Some(&id), summary: summary.clone(),
         reason: Some(reason).filter(|r| !r.is_empty()), data: json!({"payment_id":payment_id,"fee_returned_cents":fee_back,"by":by_kind}),
-        admin: by_kind == "admin", ..Default::default()
+        admin: by_kind == "admin",
     })
     .await?;
     let mut to = owners(tx, &balance.owner_kind, &balance.owner_id).await?;

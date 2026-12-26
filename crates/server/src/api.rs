@@ -499,7 +499,7 @@ pub async fn settle(app: &App, topup_id: &str, payment_id: Option<&str>) -> Resu
                 Err(e) => {
                     inner.rollback().await?;
                     let said = format!("{} was added to your Silicon Balance, but the app was not paid: {} The money stays in your balance.", dollars(topup["cents"].as_i64().unwrap_or(0)), e.message);
-                    tell(&mut tx, &[actor_uuid.clone()], &t.get::<String, _>("mode"), "paymentNotCompleted", topup_id, &said, json!({"topup_id":topup_id,"checkout_id":checkout,"code":e.code})).await?;
+                    tell(&mut tx, std::slice::from_ref(&actor_uuid), &t.get::<String, _>("mode"), "paymentNotCompleted", topup_id, &said, json!({"topup_id":topup_id,"checkout_id":checkout,"code":e.code})).await?;
                     out["checkout"] = json!({"paid":false,"code":e.code,"message":said});
                 }
             }
@@ -867,7 +867,7 @@ async fn answer_request(State(app): State<App>, h: HeaderMap, Path(id): Path<Str
     let summary = format!("{} {said}{quoted}", a.id);
     ledger::record(&mut tx, Entry { kind: "request_answered", actor: &a.uuid, label: &a.id, balance: Some(&balance.id), subject: Some(&silicon), reference: Some(&id),
         summary: format!("{label}'s request: {} {told}{quoted}", a.id), ..Default::default() }).await?;
-    tell(&mut tx, &[silicon.clone()], &balance.mode, "requestAnswered", &id, &summary, json!({"request_id":id,"answer":answer,"note":note})).await?;
+    tell(&mut tx, std::slice::from_ref(&silicon), &balance.mode, "requestAnswered", &id, &summary, json!({"request_id":id,"answer":answer,"note":note})).await?;
     let request: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT {REQUEST_JSON} FROM requests r WHERE id=$1"))).bind(&id).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(json!({"request":request,"result":for_buyer(result)})))

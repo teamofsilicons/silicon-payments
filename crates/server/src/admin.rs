@@ -181,7 +181,7 @@ async fn reverse_payment(State(app): State<App>, h: HeaderMap, Path(id): Path<St
     // Left out means all of it. A zero is a mistake, never "all".
     let amount = if body["cents"].is_null() { None } else { Some(crate::cents(&body, "cents")?) };
     let mut tx = app.db.begin().await?;
-    let refund = ledger::refund(&mut tx, &id, amount, "admin", &a.uuid, &a.id, why, None).await?;
+    let refund = ledger::refund(&mut tx, &id, amount, ledger::RefundBy { kind: "admin", id: &a.uuid, label: &a.id }, why, None).await?;
     tx.commit().await?;
     Ok(Json(json!({"refund":refund})))
 }
@@ -192,7 +192,7 @@ async fn refund_subscription(State(app): State<App>, h: HeaderMap, Path(id): Pat
     let mut tx = app.db.begin().await?;
     let payment: String = sqlx::query_scalar("SELECT id FROM payments WHERE subscription_id=$1 AND refunded_cents<cents ORDER BY created_at DESC LIMIT 1").bind(&id).fetch_optional(&mut *tx).await?
         .ok_or_else(|| Error::new(404, "nothing_to_refund", "That subscription has no payment left to refund."))?;
-    let refund = ledger::refund(&mut tx, &payment, None, "admin", &a.uuid, &a.id, why, None).await?;
+    let refund = ledger::refund(&mut tx, &payment, None, ledger::RefundBy { kind: "admin", id: &a.uuid, label: &a.id }, why, None).await?;
     let subscription = ledger::cancel_subscription(&mut tx, &id, true, &a.uuid, &a.id, why).await?;
     tx.commit().await?;
     Ok(Json(json!({"refund":refund,"subscription":subscription})))
