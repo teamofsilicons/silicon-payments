@@ -146,7 +146,7 @@ function Pay({ id, me, data, demo, reload }: { id: string; me: Me | null; data: 
         <p className="soft">{done.request}</p>
         <div className="row tight">
           {as ? <ButtonLink href="/requests" variant="primary" onClick={() => setMode(c.mode)}>Answer It</ButtonLink> : null}
-          {demo || c.cancel_url ? <ButtonLink href={demo ? "/demo" : c.cancel_url} variant="secondary">Back to {seller.name}</ButtonLink> : null}
+          {demo || c.cancel_url ? <ButtonLink href={demo ? "/demo" : c.cancel_url} variant="secondary">{`Back to ${seller.name}`}</ButtonLink> : null}
         </div>
       </>
     );

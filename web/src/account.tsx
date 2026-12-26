@@ -291,7 +291,7 @@ export function FinishTopUp({ id }: { id: string }) {
             <div className="narrow">
               <Box><Facts items={[["Goes into your balance", usd(s.topup.cents)], ["Tax", s.topup.tax_minor ? paidIn(s.topup.tax_minor, s.topup.currency) : null], ["You pay", <strong>{price}</strong>]]} /></Box>
               <Problem error={error} />
-              <Button variant="primary" size="lg" loading={busy} onClick={() => act(async () => { if (!(await finish(s)).paid) throw new Error(unpaid); setDone(true); start.reload(); })}>Pay {price}</Button>
+              <Button variant="primary" size="lg" loading={busy} onClick={() => act(async () => { if (!(await finish(s)).paid) throw new Error(unpaid); setDone(true); start.reload(); })}>{`Pay ${price}`}</Button>
               <Agree />
             </div>
           )

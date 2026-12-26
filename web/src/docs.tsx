@@ -1,6 +1,6 @@
 // The docs, from the same files the CLI bundles (../docs). Instructive pages first, then the ones that explain why.
 import { useEffect, useMemo } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Lightbulb, ListChecks, ScrollText } from "lucide-react";
 import { Marked } from "marked";
 import { AppShell } from "@teamofsilicons/silicon-ui/app-shell";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
@@ -47,7 +47,7 @@ export function Docs({ page, signedIn }: { page: string; signedIn?: boolean }) {
   useTitle(text ? title(page) : "Docs");
   useEffect(() => { document.getElementById(location.hash.slice(1))?.scrollIntoView(); }, [page]);
   const at = ORDER.indexOf(page);
-  const item = (name: string) => <NavItem key={name} href={href(name)} active={name === page}>{title(name)}</NavItem>;
+  const item = (name: string) => <NavItem key={name} href={href(name)} active={name === page} icon={name === "README" ? <BookOpen /> : undefined}>{title(name)}</NavItem>;
   return (
     <AppShell
       brand={<Brand />}
@@ -55,11 +55,12 @@ export function Docs({ page, signedIn }: { page: string; signedIn?: boolean }) {
       storageKey="silicon-payments:sidebar:2"
       steps={[200, 248, 296]}
       nav={
-        <NavList label="Docs" className="sideNav">
+        // Folded to icons, the sidebar leaves out what has none. Unfolded, docs.css keeps them away: there the words say it.
+        <NavList label="Docs" className="sideNav docsNav">
           {item("README")}
-          <NavSection label="How to">{HOW_TO.map(item)}</NavSection>
-          <NavSection label="How it works, and why">{EXPLAINED.map(item)}</NavSection>
-          <NavSection label="Policies">{POLICIES.map(item)}</NavSection>
+          <NavSection label="How to" icon={<ListChecks />}>{HOW_TO.map(item)}</NavSection>
+          <NavSection label="How it works, and why" icon={<Lightbulb />}>{EXPLAINED.map(item)}</NavSection>
+          <NavSection label="Policies" icon={<ScrollText />}>{POLICIES.map(item)}</NavSection>
         </NavList>
       }
       account={signedIn === undefined ? null : <ButtonLink href={signedIn ? "/" : "/auth/start?return_to=/"} variant="secondary" size="sm" className="docsHome">{signedIn ? "Your Balance" : "Sign In"}</ButtonLink>}
