@@ -160,7 +160,7 @@ topup = test("POST /v1/topups", "/v1/topups", {"cents": 10_000, "country": "IN"}
              wrong=[("missing", {"country": "IN"}, 422), ("text", {"cents": "10", "country": "IN"}, 422), ("part of a cent", {"cents": 100.5, "country": "IN"}, 422), ("zero", {"cents": 0, "country": "IN"}, 422), ("negative", {"cents": -5000, "country": "IN"}, 422),
                     ("huge", {"cents": HUGE, "country": "IN"}, 422), ("too big for a number", {"cents": 10**30, "country": "IN"}, 422), ("above one payment", {"cents": 9_000_000, "country": "IN"}, 422), ("country", {"cents": 1000, "country": "India"}, 422), ("country type", {"cents": 1000, "country": 5}, 422),
                     ("mode", {"cents": 1000, "country": "IN", "mode": "real"}, 422), ("mode type", {"cents": 1000, "country": "IN", "mode": True}, 422), ("unknown checkout", {"checkout_id": "chk_no", "country": "IN"}, 404),
-                    ("approval without a phone number", {"cents": 1000, "country": "IN", "auto_topup": True}, 422)])
+                    ("approval without a phone number", {"cents": 1000, "country": "IN", "auto_topup": True}, 422), ("not yes or no", {"cents": 1000, "country": "IN", "contact": "+910000000000", "auto_topup": "yes"}, 422)])
 TOPUP, ORDER = topup.body["topup"]["id"], topup.body["razorpay"]["order_id"]
 test("GET /v1/topups/{id}", f"/v1/topups/{TOPUP}", who=asha, strangers=[(u, 404) for u in (bela, nova, olga, milo, uma)], good=lambda a: a.body["razorpay"]["order_id"] == ORDER, wrong=[("unknown", None, 404, "/v1/topups/top_no")])
 test("GET /v1/topups", "/v1/topups", who=asha, strangers=[(bela, None), (uma, None), *not_manager], hidden=[TOPUP, asha.uuid], good=lambda a: [t["id"] for t in a.body["items"]] == [TOPUP], wrong=[("mode", None, 422, "/v1/topups?mode=real")])
@@ -244,7 +244,7 @@ wrong_price = [("no name", {"cents": 500}, 422), ("no price", {"name": "x"}, 422
                ("period", {"name": "x", "cents": 5, "kind": "subscription", "period": "day"}, 422), ("mode", {"name": "x", "cents": 5, "mode": "real"}, 422), ("mode type", {"name": "x", "cents": 5, "mode": 5}, 422)]
 product = test("POST /v1/apps/{app}/products", "/v1/apps/shop/products", {"name": "Credits", "cents": 500}, SHOP, strangers=not_seller, wrong=wrong_price, good=lambda a: a.body["product"]["mode"] == "live").body["product"]["id"]
 call("GET", "/v1/apps/rival/seller", who=RIVAL)
-test("PATCH /v1/apps/{app}/products/{id}", f"/v1/apps/shop/products/{product}", {"description": "Used as you work"}, SHOP, strangers=[*not_seller], wrong=[("price", {"cents": 1}, {"price_is_fixed"}), ("unknown", {"name": "x"}, 404, "/v1/apps/shop/products/prod_no"), ("name too long", {"name": LONG}, 422)])
+test("PATCH /v1/apps/{app}/products/{id}", f"/v1/apps/shop/products/{product}", {"description": "Used as you work"}, SHOP, strangers=[*not_seller], wrong=[("price", {"cents": 1}, {"price_is_fixed"}), ("unknown", {"name": "x"}, 404, "/v1/apps/shop/products/prod_no"), ("name too long", {"name": LONG}, 422), ("not yes or no", {"active": "no"}, 422)])
 check("Another app can't change it through its own address", call("PATCH", f"/v1/apps/rival/products/{product}", {"name": "stolen"}, RIVAL).status == 404)
 test("GET /v1/apps/{app}/products", "/v1/apps/shop/products", who=SHOP, strangers=not_seller, good=lambda a: [p["id"] for p in a.body["items"]] == [product], wrong=[("mode", None, 422, "/v1/apps/shop/products?mode=real")])
 checkout = test("POST /v1/apps/{app}/checkouts", "/v1/apps/shop/checkouts", {"product_id": product, "customer": "c:asha", "metadata": {"order": "1"}}, SHOP, strangers=not_seller,
@@ -254,7 +254,7 @@ test("GET /v1/apps/{app}/checkouts", "/v1/apps/shop/checkouts", who=SHOP, strang
 test("GET /v1/apps/{app}/checkouts/{id}", f"/v1/apps/shop/checkouts/{checkout}", who=arun, strangers=not_seller, wrong=[("unknown", None, 404, "/v1/apps/shop/checkouts/chk_no")])
 check("Another app can't read it through its own address", call("GET", f"/v1/apps/rival/checkouts/{checkout}", who=RIVAL).status == 404)
 hook = test("PUT /v1/apps/{app}/webhook", "/v1/apps/shop/webhook", {"url": "http://standin:9000/seller/hook"}, SHOP, strangers=not_seller, good=lambda a: a.body["secret"].startswith("whsec_"),
-            wrong=[("missing", {}, 422), ("type", {"url": 5}, 422), ("not a url", {"url": "nowhere"}, 422), ("not http", {"url": "ftp://example.test"}, 422), ("too long", {"url": "https://example.test/" + LONG}, 422)])
+            wrong=[("missing", {}, 422), ("type", {"url": 5}, 422), ("not a url", {"url": "nowhere"}, 422), ("not http", {"url": "ftp://example.test"}, 422), ("too long", {"url": "https://example.test/" + LONG}, 422), ("not yes or no", {"url": "http://standin:9000/seller/hook", "rotate": "yes"}, 422)])
 SECRET = hook.body["secret"]
 test("GET /v1/apps/{app}/webhook", "/v1/apps/shop/webhook", who=SHOP, strangers=not_seller, good=lambda a: a.body["webhook"]["url"].endswith("/seller/hook") and "whsec_" not in a.raw)
 
@@ -319,14 +319,14 @@ test("GET /v1/subscriptions", "/v1/subscriptions", who=asha, strangers=[(bela, N
 test("POST /v1/subscriptions/{id}/cancel", f"/v1/subscriptions/{sub}/cancel", {}, asha, strangers=[(u, 404) for u in (bela, nova, olga, milo)], good=lambda a: a.body["subscription"]["cancel_at_period_end"] is True, wrong=[("unknown", {}, 404, "/v1/subscriptions/sub_no/cancel")])
 sub2 = call("POST", f"/v1/checkouts/{new_checkout(name='Pro', cents=600, **SUBSCRIPTION)}/pay", {}, asha).body["subscription"]["id"]
 test("GET /v1/apps/{app}/subscriptions", "/v1/apps/shop/subscriptions?status=active", who=SHOP, strangers=not_seller, good=lambda a: {s["id"] for s in a.body["items"]} == {sub, sub2} and "rzp_" not in a.raw and "balance_id" not in a.raw)
-test("POST /v1/apps/{app}/subscriptions/{id}/cancel", f"/v1/apps/shop/subscriptions/{sub}/cancel", {"immediately": True, "reason": "Closed"}, SHOP, strangers=not_seller, good=lambda a: a.body["subscription"]["status"] == "cancelled", wrong=[("unknown", {}, 404, "/v1/apps/shop/subscriptions/sub_no/cancel"), ("reason too long", {"reason": LONG}, 422)])
+test("POST /v1/apps/{app}/subscriptions/{id}/cancel", f"/v1/apps/shop/subscriptions/{sub}/cancel", {"immediately": True, "reason": "Closed"}, SHOP, strangers=not_seller, good=lambda a: a.body["subscription"]["status"] == "cancelled", wrong=[("unknown", {}, 404, "/v1/apps/shop/subscriptions/sub_no/cancel"), ("reason too long", {"reason": LONG}, 422), ("not yes or no", {"immediately": "yes"}, 422)])
 check("Another app can't cancel or renew it", [call("POST", f"/v1/apps/rival/subscriptions/{sub2}/{do}", {}, RIVAL).status for do in ("cancel", "renew")] == [404, 404])
 practice = call("POST", "/v1/apps/shop/checkouts", {"name": "Try", "cents": 300, "mode": "test", **SUBSCRIPTION}, SHOP).body["checkout"]["id"]
 pretend = call("POST", "/v1/topups", {"cents": 1000, "country": "IN", "mode": "test"}, asha)
 declined = call("POST", "/v1/topups", {"cents": 1000, "country": "IN", "mode": "test", "test_card": "declined"}, asha)
 check("Test mode: pretend money is there at once, and a pretend card can be declined", pretend.body["paid"] is True and declined.body["paid"] is False and cents_of(asha) < 20_000, f"{pretend.status}, {declined.status}")
 test_sub = call("POST", f"/v1/checkouts/{practice}/pay", {}, asha).body["subscription"]["id"]
-test("POST /v1/apps/{app}/subscriptions/{id}/renew", f"/v1/apps/shop/subscriptions/{test_sub}/renew", {}, SHOP, strangers=not_seller, good=lambda a: a.body["result"]["status"] == "renewed", wrong=[("a live one", {}, {"not_renewable"}, f"/v1/apps/shop/subscriptions/{sub2}/renew"), ("unknown", {}, 404, "/v1/apps/shop/subscriptions/sub_no/renew")])
+test("POST /v1/apps/{app}/subscriptions/{id}/renew", f"/v1/apps/shop/subscriptions/{test_sub}/renew", {}, SHOP, strangers=not_seller, good=lambda a: a.body["result"]["status"] == "renewed", wrong=[("a live one", {}, {"not_renewable"}, f"/v1/apps/shop/subscriptions/{sub2}/renew"), ("unknown", {}, 404, "/v1/apps/shop/subscriptions/sub_no/renew"), ("not yes or no", {"fail": 1}, 422)])
 
 print("\n--- Sales, refunds, earnings")
 test("GET /v1/apps/{app}/payments", "/v1/apps/shop/payments?customer=c:asha", who=SHOP, strangers=not_seller, good=lambda a: paid in a.raw, wrong=[("customer", None, 422, "/v1/apps/shop/payments?customer=nobody"), ("unknown customer", None, 404, "/v1/apps/shop/payments?customer=c:nobody")])

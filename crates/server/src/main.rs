@@ -169,6 +169,14 @@ pub fn cents(v: &Value, key: &str) -> Result<i64> {
         .filter(|c| *c > 0 && *c <= 100_000_000)
         .ok_or_else(|| invalid(format!("{key} must be a whole number of cents between 1 and 100000000.")))
 }
+/// A field that is yes or no, `None` when it was left out. Anything else is refused: taken for "no", it would look done.
+pub fn flag(v: &Value, key: &str) -> Result<Option<bool>> {
+    match &v[key] {
+        Value::Null => Ok(None),
+        Value::Bool(yes) => Ok(Some(*yes)),
+        _ => Err(invalid(format!("{key} must be true or false."))),
+    }
+}
 pub fn dollars(cents: i64) -> String {
     let whole = (cents.abs() / 100).to_string();
     let grouped = whole.as_bytes().rchunks(3).rev().map(String::from_utf8_lossy).collect::<Vec<_>>().join(",");

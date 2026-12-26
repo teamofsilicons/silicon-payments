@@ -220,7 +220,7 @@ async fn create_topup(State(app): State<App>, h: HeaderMap, Json(body): Json<Val
     if !(floor..=10_000_000).contains(&cents) {
         return Err(invalid(format!("An amount between {} and $100,000.00 can be added at once.", dollars(floor))));
     }
-    let mandate = match (body["autopay"].as_str(), body["auto_topup"].as_bool()) {
+    let mandate = match (body["autopay"].as_str(), flag(&body, "auto_topup")?) {
         (_, Some(true)) => Some("auto_topup"),
         (Some(_), _) if checkout.as_ref().is_some_and(|(_, c)| c.get::<String, _>("kind") == "subscription") => Some("subscription"),
         _ => None,
@@ -729,7 +729,7 @@ async fn set_limits(State(app): State<App>, h: HeaderMap, Json(body): Json<Value
         }
     };
     let (max, above) = (limit("max_payment_cents", balance.max_payment_cents)?, limit("approval_above_cents", balance.approval_above_cents)?);
-    let passing = body["allow_passing"].as_bool().unwrap_or(balance.allow_passing);
+    let passing = flag(&body, "allow_passing")?.unwrap_or(balance.allow_passing);
     sqlx::query("UPDATE balances SET max_payment_cents=$2,approval_above_cents=$3,allow_passing=$4 WHERE id=$1")
         .bind(&balance.id).bind(max).bind(above).bind(passing).execute(&mut *tx).await?;
     ledger::record(&mut tx, Entry { kind: "limits_changed", actor: &a.uuid, label: &a.id, balance: Some(&balance.id),

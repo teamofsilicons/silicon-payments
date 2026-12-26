@@ -269,7 +269,7 @@ async fn update_product(State(app): State<App>, h: HeaderMap, Path((app_id, id))
     }
     let product: Option<Value> = sqlx::query_scalar(
         "UPDATE products SET name=COALESCE($3,name),description=COALESCE($4,description),active=COALESCE($5,active) WHERE id=$1 AND app_id=$2 RETURNING to_jsonb(products)")
-        .bind(&id).bind(&app_id).bind(body["name"].as_str()).bind(body["description"].as_str()).bind(body["active"].as_bool())
+        .bind(&id).bind(&app_id).bind(body["name"].as_str()).bind(body["description"].as_str()).bind(flag(&body, "active")?)
         .fetch_optional(&app.db).await?;
     Ok(Json(json!({"product":product.ok_or_else(|| Error::new(404, "product_not_found", "That product does not exist for this app."))?})))
 }
@@ -442,7 +442,7 @@ async fn cancel_subscription(State(app): State<App>, h: HeaderMap, Path((app_id,
     if !owned {
         return Err(Error::new(404, "subscription_not_found", "That subscription does not exist for this app."));
     }
-    let subscription = ledger::cancel_subscription(&mut tx, &id, body["immediately"] == true, &c.by, &c.label, body["reason"].as_str().unwrap_or("Cancelled by the seller")).await?;
+    let subscription = ledger::cancel_subscription(&mut tx, &id, flag(&body, "immediately")? == Some(true), &c.by, &c.label, body["reason"].as_str().unwrap_or("Cancelled by the seller")).await?;
     tx.commit().await?;
     Ok(Json(json!({"subscription":subscription})))
 }
@@ -455,7 +455,7 @@ async fn renew_subscription(State(app): State<App>, h: HeaderMap, Path((app_id, 
     if !owned {
         return Err(Error::new(404, "subscription_not_found", "That subscription does not exist for this app."));
     }
-    let result = worker::renew_early(&mut tx, &id, body["fail"] == true).await?;
+    let result = worker::renew_early(&mut tx, &id, flag(&body, "fail")? == Some(true)).await?;
     let subscription = ledger::subscription_json(&mut tx, &id).await?;
     tx.commit().await?;
     Ok(Json(json!({"result":result,"subscription":subscription})))
@@ -649,9 +649,10 @@ async fn set_webhook(State(app): State<App>, h: HeaderMap, Path(app_id): Path<St
     let c = caller(&app, &h, &app_id, body["mode"].as_str()).await?;
     let url = string(&body, "url")?;
     webhook_url_ok(&app, url)?;
+    let rotate = flag(&body, "rotate")? == Some(true);
     let old: Option<String> = sqlx::query_scalar("SELECT secret FROM webhooks WHERE app_id=$1 AND mode=$2").bind(&app_id).bind(&c.mode).fetch_optional(&app.db).await?;
     let mut shown = Value::Null;
-    if old.is_none() || body["rotate"] == true {
+    if old.is_none() || rotate {
         if let Some(old) = old {
             app.unseal(&old)?;
         }
