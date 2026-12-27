@@ -375,7 +375,7 @@ def payments_between(call):
     query = dict(urllib.parse.parse_qsl(call.query))
     found = [shown(p) for p in list(PAYMENTS.values()) if int(query["from"]) <= p["created_at"] <= int(query["to"])]
     wait = SETTINGS["check_wait"] or 0.05
-    log("reconcile")
+    log("reconcile", since=int(query["from"]))
     time.sleep(wait)
     return {"items": found[int(query["skip"]):][:int(query["count"])]}
 

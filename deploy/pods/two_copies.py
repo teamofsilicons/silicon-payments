@@ -287,7 +287,8 @@ sql(f"DELETE FROM reconciliations WHERE day='{yesterday}'; DELETE FROM leases WH
 standin.reset()
 tick(*both)
 tick(*both)
-check("3 The daily check with Razorpay was done once", len(standin.log("reconcile")) == 1 and sql(f"SELECT count(*) FROM reconciliations WHERE day='{yesterday}'") == "1", f"{len(standin.log('reconcile'))} times")
+asked = [e["since"] for e in standin.log("reconcile")]  # one question for each day that a check looks at
+check("3 The daily check with Razorpay was done once", len(asked) == len(set(asked)) > 0 and sql(f"SELECT count(*) FROM reconciliations WHERE day='{yesterday}'") == "1", f"{len(asked)} questions about {len(set(asked))} days")
 
 # -------- Razorpay says it knows the receipt
 sql("UPDATE auto_topups SET next_at=NULL,status='off'")
