@@ -3,19 +3,8 @@
 name: Pod
 
 on:
+  # Without `paths:`, so that this check always reports. A required check that never starts blocks a pull request for ever.
   pull_request:
-    paths:
-      - "crates/**"
-      - "migrations/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "Dockerfile"
-      - ".dockerignore"
-      - "deploy/pods/**"
-      - "deploy/pod.yaml"
-      - ".github/workflows/pod.yml"
-      - "!**/*.md"
   push:
     branches: [main]
     paths:
@@ -52,16 +41,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # a pull request is checked out as if already merged, so HEAD^1 is main without it
+      # Leaves out the steps below, and the check is green, only when a pull request surely changes nothing of the backend.
+      - name: Does it concern the backend?
+        id: concerns
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          # The same files as under `push` above. Git puts unusual names in quotes.
+          BACKEND: ^"?(crates/|migrations/|deploy/pods/|(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|Dockerfile|\.dockerignore|deploy/pod\.yaml|\.github/workflows/pod\.yml)$)
+        run: |
+          backend=true
+          if changed=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$changed" ]; then
+            echo "$changed"
+            found=$(grep -vE '\.md$' <<< "$changed" | grep -cE "$BACKEND" || true)
+            if [ "$found" = 0 ]; then
+              backend=false
+              echo "::notice::This pull request changes nothing of the backend, so there is nothing to test here."
+            fi
+          fi
+          echo "Run the backend tests: $backend"
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
       - name: Install the Rust version in rust-toolchain.toml
+        if: ${{ steps.concerns.outputs.backend != 'false' }}
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ steps.concerns.outputs.backend != 'false' }}
       - name: Rust tests
+        if: ${{ steps.concerns.outputs.backend != 'false' }}
         run: cargo test --workspace --locked 2>&1 | tee "$RUNNER_TEMP/server.txt"
       - name: Build the image
+        if: ${{ steps.concerns.outputs.backend != 'false' }}
         run: docker build --progress plain -t silicon-payments-pod . 2>&1 | tee "$RUNNER_TEMP/image.txt"
       - name: Test exactly this image
+        if: ${{ steps.concerns.outputs.backend != 'false' }}
         run: bash deploy/pods/test.sh silicon-payments-pod 2>&1 | tee "$RUNNER_TEMP/tests.txt"
       - name: Prove that the test can fail
+        if: ${{ steps.concerns.outputs.backend != 'false' }}
         run: bash deploy/pods/can-it-fail.sh silicon-payments-pod 2>&1 | tee "$RUNNER_TEMP/can-it-fail.txt"
       # So nobody has to open the logs to see what was checked. Nothing in them is secret: every value is made for this run.
       - name: Show the checks on this run's page
