@@ -1,6 +1,6 @@
 // For Team of Silicons admins: what waits for a decision, the money, and every list, with the powers to put things right.
 // Every change asks for a reason, which is kept in the history with who did it.
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { Fragment, useState, type ComponentProps, type ReactNode } from "react";
 import { ArrowUpRight, Banknote, Bot, Check, CircleAlert, History as HistoryIcon, Inbox, Landmark, Percent, Plus, Repeat, Scale, ShieldCheck, Store, TrendingDown, Undo2 } from "lucide-react";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { Input } from "@teamofsilicons/silicon-ui/input";
@@ -110,9 +110,9 @@ function Overview({ start }: { start: Start }) {
   return (
     <Page title="Admin">
       <Loaded load={load} lines={8}>
-        {({ totals: t, feed, last_reconciliation: check }) => (
+        {({ totals: t, feed, last_reconciliation: newest, last_whole_day: whole }) => (
           <>
-            <Decisions totals={t} check={check} start={start} reload={load.reload} />
+            <Decisions totals={t} checks={checksOf(newest, whole)} start={start} reload={load.reload} />
             <Section title="Money" description="Real money only. The lists show test mode when the switch at the foot of the sidebar is on Test.">
               <div className="fourAcross">
                 <Stats>
@@ -127,7 +127,7 @@ function Overview({ start }: { start: Start }) {
                 </Stats>
               </div>
             </Section>
-            <DailyCheck check={check} reload={load.reload} />
+            <DailyCheck checks={checksOf(newest, whole)} reload={load.reload} />
             <Section title="Lists">
               <div className="two">
                 {LISTS.map((lists, i) => <Rows key={i} label={i ? "People and changes" : "Money"}>{Object.entries(lists).map(([key, [title, icon]]) => <Row key={key} icon={icon} title={title} href={`/admin/${key}`} />)}</Rows>)}
@@ -145,7 +145,7 @@ function Overview({ start }: { start: Start }) {
 }
 
 /** What waits for Team of Silicons, each with its answer beside it. */
-function Decisions({ totals: t, check, start, reload }: { totals: any; check: any; start: Start; reload: () => void }) {
+function Decisions({ totals: t, checks, start, reload }: { totals: any; checks: any[]; start: Start; reload: () => void }) {
   // shortcut: a payout older than the newest 300 is not found here; ask the server for the waiting ones when there are that many.
   const sellers = useLoad<{ items: any[] }>(t.sellers_waiting ? "/v1/admin/list/sellers?limit=300" : null);
   const payouts = useLoad<{ items: any[] }>(t.payouts_waiting ? "/v1/admin/list/payouts?limit=300" : null);
@@ -153,7 +153,8 @@ function Decisions({ totals: t, check, start, reload }: { totals: any; check: an
   const error = sellers.error ?? payouts.error;
   const asking = sellers.data?.items.filter(s => s.status === "requested") ?? [];
   const unsent = payouts.data?.items.filter(p => ["requested", "approved"].includes(p.status)) ?? [];
-  const nothing = !asking.length && !unsent.length && check?.ok !== false;
+  const wrong = checks.filter(check => !check.ok);
+  const nothing = !asking.length && !unsent.length && !wrong.length;
   const ask = (doing: Doing) => start(doing, () => [reload, sellers.reload, payouts.reload].forEach(again => again()));
   return (
     <Section title="Needs a Decision">
@@ -161,7 +162,7 @@ function Decisions({ totals: t, check, start, reload }: { totals: any; check: an
       {loading(sellers) || loading(payouts) ? <Skeleton lines={2} label="Loading" /> : nothing && error ? null : (
         <Rows>
           {nothing ? <Row icon={<Check size={16} />} tone="in" title="Nothing is waiting" /> : null}
-          {check?.ok === false ? <Row icon={<CircleAlert size={16} />} tone="danger" title={unmatched(check.report.problems.length)} detail={dayOf(check.day)} href="/admin/reconciliations" /> : null}
+          {wrong.map(check => <Row key={check.id} icon={<CircleAlert size={16} />} tone="danger" title={unmatched(check.report.problems.length)} detail={checkedDay(check)} href="/admin/reconciliations" />)}
           {unsent.map(p => (
             <Row key={p.id} wideEnd icon={<Banknote size={16} />} title={`Send ${toSend(p)} to ${p.details?.legal_name ?? p.app_id}`}
               detail={`${p.app_id} earned ${usd(p.cents)} · ${p.status === "approved" ? "Approved, not sent yet" : `Asked on ${day(p.created_at)}`}`} end={<Acts of={payoutDecisions(p)} start={ask} />} />
@@ -181,20 +182,30 @@ const unmatched = (n: number) => (n === 1 ? "1 thing does not match Razorpay" : 
 /** What a check found: the problem, the money, then the ids to look it up by. */
 const said = ({ problem, amount, currency, off_by_cents: off, ...ids }: any) => [problem, amount && paidIn(amount, currency), off && usd(off), ...Object.values(ids)].filter(Boolean).join(" · ");
 
-function DailyCheck({ check, reload }: { check: any; reload: () => void }) {
+/** The last day that was checked as a whole, and after it the day that still goes on, if somebody pressed Check Now. */
+const checksOf = (newest: any, whole: any): any[] => [whole, newest && !newest.whole_day && !(newest.day <= whole?.day) ? newest : null].filter(Boolean);
+/** A day that still went on was only checked up to a moment, and must never look like a whole one. */
+const checkedDay = (check: any) => (check.whole_day ? dayOf(check.day) : `${dayOf(check.day)}, only until ${time(check.report.began_at ?? check.created_at)}`);
+
+function DailyCheck({ checks, reload }: { checks: any[]; reload: () => void }) {
   const { act, busy, error } = useAct();
-  const problems: any[] = check?.report.problems ?? [];
-  const books: [string, number][] = check ? [["Added", check.report.books.added], ["Sent back", check.report.books.sent_back], ["Balances", check.report.books.balances], ["Set aside", check.report.books.set_aside], ["With apps", check.report.books.app_funds], ["Spent", check.report.books.spent]] : [];
+  const books: any = checks.at(-1)?.report.books;
+  const now = <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => api("/v1/admin/reconcile", "POST").then(reload), "Checked")}>Check Now</Button>;
   return (
-    <Section title="Daily Check" see={problems.length > 5 ? "/admin/reconciliations" : undefined} description="Every day each captured payment at Razorpay is checked against our top-ups, and our books against themselves.">
+    <Section title="Daily Check" see={checks.some(check => check.report.problems.length > 5) ? "/admin/reconciliations" : undefined}
+      description="When a day is over (UTC), each payment captured at Razorpay is checked against our top-ups, and our books against themselves. Check Now looks only at today so far.">
       <Problem error={error} />
       <Rows>
-        <Row icon={check?.ok === false ? <CircleAlert size={16} /> : <Scale size={16} />} tone={!check ? "" : check.ok ? "in" : "danger"}
-          title={!check ? "Not checked yet" : check.ok ? "Everything matches Razorpay" : unmatched(problems.length)}
-          detail={check ? `${dayOf(check.day)} · ${count(check.report.matched, "payment")} matched, ${check.report.fixed} fixed` : undefined}
-          end={<Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => api("/v1/admin/reconcile", "POST").then(reload), "Checked")}>Check Now</Button>} />
-        {problems.length ? <li><ul className="problems">{problems.slice(0, 5).map((problem, i) => <li key={i}>{said(problem)}</li>)}</ul></li> : null}
-        {books.length ? <li><dl className="heroFacts">{books.map(([name, amount]) => <div key={name}><dt>{name}</dt><dd>{usd(amount)}</dd></div>)}</dl></li> : null}
+        {checks.length ? null : <Row icon={<Scale size={16} />} title="Not checked yet" end={now} />}
+        {checks.map((check, i) => (
+          <Fragment key={check.id}>
+            <Row icon={check.ok ? <Scale size={16} /> : <CircleAlert size={16} />} tone={!check.ok ? "danger" : check.whole_day ? "in" : ""}
+              title={!check.ok ? unmatched(check.report.problems.length) : check.whole_day ? "Everything matches Razorpay" : "Nothing wrong so far"}
+              detail={`${checkedDay(check)} · ${count(check.report.matched, "payment")} matched, ${check.report.fixed} fixed`} end={i ? undefined : now} />
+            {check.report.problems.length ? <li><ul className="problems">{check.report.problems.slice(0, 5).map((problem: any, n: number) => <li key={n}>{said(problem)}</li>)}</ul></li> : null}
+          </Fragment>
+        ))}
+        {books ? <li><dl className="heroFacts">{[["Added", books.added], ["Sent back", books.sent_back], ["Balances", books.balances], ["Set aside", books.set_aside], ["With apps", books.app_funds], ["Spent", books.spent]].map(([name, amount]) => <div key={name}><dt>{name}</dt><dd>{usd(amount)}</dd></div>)}</dl></li> : null}
       </Rows>
     </Section>
   );
@@ -374,7 +385,7 @@ function List({ what, start }: { what: string; start: Start }) {
     "admin-actions": historyColumns,
     reconciliations: [
       { key: "day", label: "Day", render: r => dayOf(r.day) },
-      { key: "ok", label: "Result", render: r => <Status value={r.ok ? "matched" : "mismatch"} /> },
+      { key: "ok", label: "Result", render: r => <span className="row tight"><Status value={r.ok ? "matched" : "mismatch"} />{r.whole_day ? null : <Status value="info" label="Part of the Day" />}</span> },
       { key: "matched", label: "Matched", numeric: true, render: r => r.report.matched },
       { key: "fixed", label: "Fixed", numeric: true, render: r => r.report.fixed },
       { key: "problems", label: "Problems", render: r => (r.report.problems.length ? <ul className="problems">{r.report.problems.map((p: any, i: number) => <li key={i}>{said(p)}</li>)}</ul> : <span className="muted">None</span>) },

@@ -15,7 +15,8 @@ Anybody can sign in: 'slt-asha-1' and 'code-asha-1' sign in the Carbon c:asha, '
   GET  /control/log        orders, charges, captures, refreshes, tings, emails and webhooks, in order
   POST /control/set        {"delay_ms": 50, "charge_wait": 8, "charge_status": "created", "refuse_receipts": true,
                             "orgs": {"olga": {"org_id": "org_1", "name": "Acme", "admin": true}}, "authors": {"shop": ["arun"]},
-                            "hook_fails": 2, "refund_status": "refused", "refunds_left": 1, "refund_wait": 1}
+                            "hook_fails": 2, "refund_status": "refused", "refunds_left": 1, "refund_wait": 1,
+                            "check_wait": 3, "clock": 86400}: a slow answer to the daily check, and payments made a day from now
   POST /control/pay        {"order_id", "status"}: somebody pays an order at Razorpay's checkout
   POST /control/payment    {"id", "status"}: what Razorpay shows for a payment from now on
 """
@@ -35,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 LOCK = threading.RLock()
 COUNTS, LOG = collections.Counter(), []
 SETTINGS = {"delay_ms": 0, "charge_wait": 0, "charge_status": "captured", "refuse_receipts": False,
-            "orgs": {}, "authors": {}, "hook_fails": 0, "refund_status": "processed", "refunds_left": None, "refund_wait": 0}
+            "orgs": {}, "authors": {}, "hook_fails": 0, "refund_status": "processed", "refunds_left": None, "refund_wait": 0, "check_wait": 0, "clock": 0}
 APPS = {"shop": "Shop", "rival": "Rival", "silicon-payments": "Silicon Payments"}
 ACCOUNTS, ACCESS, REFRESH, ANSWERS = {}, {}, {}, {}
 ORDERS, PAYMENTS, REFUNDS = {}, {}, []
@@ -297,7 +298,7 @@ def make_order(call):
 
 def pay(order, status):
     payment = {"id": "pay_" + secrets.token_hex(7), "entity": "payment", "order_id": order["id"], "amount": order["amount"], "currency": order["currency"],
-               "status": status, "method": "card", "international": False, "card": {"network": "Visa", "type": "credit"}, "created_at": int(time.time()),
+               "status": status, "method": "card", "international": False, "card": {"network": "Visa", "type": "credit"}, "created_at": int(time.time() + SETTINGS["clock"]),
                **({"token_id": "token_" + secrets.token_hex(7)} if order.get("token") else {}),
                **({"error_description": "The bank declined it."} if status == "failed" else {})}
     with LOCK:
@@ -373,8 +374,9 @@ def payment(call, payment_id):
 def payments_between(call):
     query = dict(urllib.parse.parse_qsl(call.query))
     found = [shown(p) for p in list(PAYMENTS.values()) if int(query["from"]) <= p["created_at"] <= int(query["to"])]
+    wait = SETTINGS["check_wait"] or 0.05
     log("reconcile")
-    time.sleep(0.05)
+    time.sleep(wait)
     return {"items": found[int(query["skip"]):][:int(query["count"])]}
 
 

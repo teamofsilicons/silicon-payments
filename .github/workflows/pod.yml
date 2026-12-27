@@ -71,7 +71,7 @@ jobs:
           [ ! -f tests.txt ] || awk '/^=== [a-z-]*[.]sh$/ { name = $2 ".txt" } name { print > name }' tests.txt
           # GitHub keeps the first 4096 characters.
           show() { [ -z "$3" ] || echo "::$1 title=$2::$(cut -c1-600 <<<"$3" | head -c 4000 | sed 's/%/%25/g; s/\r//g' | sed -z 's/\n/%0A/g')"; }
-          for name in server image two-copies.sh api-test.sh practice.sh crash.sh old-data.sh can-it-fail; do
+          for name in server image two-copies.sh api-test.sh practice.sh crash.sh old-data.sh daily-check.sh can-it-fail; do
             text="$name.txt"; [ -f "$text" ] || continue
             failed=$(grep -E '^(FAIL|error|Traceback|[A-Za-z.]*(Error|Refused|Expired))|FAILED|panicked' "$text" || true)
             show error "$name: failed" "$failed"

@@ -59,8 +59,12 @@ async fn overview(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     .fetch_one(&app.db)
     .await?;
     let feed = rows_json(&sqlx::query("SELECT to_jsonb(x) FROM history x WHERE balance_id IS NULL OR EXISTS(SELECT 1 FROM balances b WHERE b.id=x.balance_id AND b.mode='live') ORDER BY id DESC LIMIT 100").fetch_all(&app.db).await?);
-    let last: Option<Value> = sqlx::query_scalar("SELECT to_jsonb(r) FROM reconciliations r ORDER BY id DESC LIMIT 1").fetch_optional(&app.db).await?;
-    Ok(Json(json!({"totals":totals,"feed":feed,"last_reconciliation":last})))
+    let whole = worker::WHOLE_DAY;
+    let last: Option<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT to_jsonb(r) || jsonb_build_object('whole_day',{whole}) FROM reconciliations r ORDER BY id DESC LIMIT 1"))).fetch_optional(&app.db).await?;
+    // The last day that was checked as a whole. A look at today doesn't hide what the nightly check found.
+    let last_whole: Option<Value> =
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT to_jsonb(r) || jsonb_build_object('whole_day',true) FROM reconciliations r WHERE {whole} ORDER BY day DESC,id DESC LIMIT 1"))).fetch_optional(&app.db).await?;
+    Ok(Json(json!({"totals":totals,"feed":feed,"last_reconciliation":last,"last_whole_day":last_whole})))
 }
 
 /// Every top-up, payment, subscription, refund, request and payout as it happens.
@@ -81,7 +85,7 @@ async fn list(State(app): State<App>, h: HeaderMap, Path(what): Path<String>, Qu
         "budgets" => format!("SELECT to_jsonb(b) || jsonb_build_object('holder_id',{},'mode',(SELECT mode FROM balances WHERE id=b.balance_id)) FROM budgets b WHERE status<>'removed' ORDER BY created_at DESC LIMIT $1", who("b.holder")),
         "history" => "SELECT to_jsonb(x) || jsonb_build_object('mode',(SELECT mode FROM balances WHERE id=x.balance_id)) FROM history x ORDER BY id DESC LIMIT $1".into(),
         "admin-actions" => "SELECT to_jsonb(x) || jsonb_build_object('mode',(SELECT mode FROM balances WHERE id=x.balance_id)) FROM history x WHERE admin ORDER BY id DESC LIMIT $1".into(),
-        "reconciliations" => "SELECT to_jsonb(r) FROM reconciliations r ORDER BY id DESC LIMIT $1".into(),
+        "reconciliations" => format!("SELECT to_jsonb(r) || jsonb_build_object('whole_day',{}) FROM reconciliations r ORDER BY id DESC LIMIT $1", worker::WHOLE_DAY),
         other => return Err(invalid(format!("'{other}' can't be listed."))),
     };
     let mut items = rows_json(&sqlx::query(sqlx::AssertSqlSafe(sql)).bind(limit_of(&q)).fetch_all(&app.db).await?);
@@ -385,6 +389,6 @@ async fn payout_action(State(app): State<App>, h: HeaderMap, Path((id, action)):
 
 async fn reconcile_now(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> Result<Json<Value>> {
     admin(&app, &h).await?;
-    let day = body["day"].as_str().map(str::to_owned).unwrap_or_else(|| money::day_of(chrono::Utc::now().timestamp()));
+    let day = body["day"].as_str().map(str::to_owned).unwrap_or_else(|| money::day_of(now()));
     Ok(Json(worker::reconcile(&app, &day).await?))
 }
