@@ -19,11 +19,11 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/auth/start", get(start))
         .route("/auth/callback", get(callback))
-        .route("/v1/auth/slt", post(slt))
-        .route("/v1/auth/logout", post(logout))
-        .route("/v1/auth/accounts", get(accounts))
-        .route("/v1/auth/switch", post(switch))
-        .route("/v1/me", get(me))
+        .route("/auth/slt", post(slt))
+        .route("/auth/logout", post(logout))
+        .route("/auth/accounts", get(accounts))
+        .route("/auth/switch", post(switch))
+        .route("/me", get(me))
 }
 
 pub async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
@@ -166,7 +166,7 @@ pub async fn resolve(app: &App, id: &str) -> Result<Value> {
 /// Remembers every Silicon a Carbon is custodian of, as Silicon Accounts lists them: one that never signed in
 /// here can then be given a budget, and one that was deleted or moved to another custodian stops being offered.
 pub async fn remember_silicons(app: &App, carbon: &str) -> Result<()> {
-    let url = format!("{}/v1/accounts/{carbon}/silicons", app.config.endpoints.accounts_backend);
+    let url = format!("{}/accounts/{carbon}/silicons", app.config.endpoints.accounts_backend);
     let (mut listed, mut cursor) = (Vec::new(), None::<String>);
     loop {
         let mut request = app.http.get(&url).basic_auth(APP_ID, Some(&app.config.app_secret)).query(&[("limit", "200")]);
@@ -294,7 +294,7 @@ async fn org_of(app: &App, access_token: &str) -> Result<Option<Org>> {
     }
     let response = app
         .http
-        .get(format!("{}/v1/integrations/{APP_ID}/me", app.config.endpoints.organizations_backend))
+        .get(format!("{}/integrations/{APP_ID}/me", app.config.endpoints.organizations_backend))
         .bearer_auth(access_token)
         .send()
         .await?;
@@ -315,7 +315,7 @@ pub async fn org_members(app: &App, actor: &Actor) -> Result<Vec<Value>> {
     let Some(org) = &actor.org else { return Ok(vec![]) };
     let response = app
         .http
-        .get(format!("{}/v1/integrations/{APP_ID}/orgs/{}", app.config.endpoints.organizations_backend, org.id))
+        .get(format!("{}/integrations/{APP_ID}/orgs/{}", app.config.endpoints.organizations_backend, org.id))
         .bearer_auth(&actor.access_token)
         .send()
         .await?;
@@ -381,7 +381,7 @@ pub async fn apps_of(app: &App, uuid: &str) -> Vec<Value> {
     if app.config.endpoints.apps_backend.is_empty() {
         return vec![];
     }
-    let Ok(response) = app.http.get(format!("{}/v1/authors/{uuid}?limit=100", app.config.endpoints.apps_backend)).send().await else { return vec![] };
+    let Ok(response) = app.http.get(format!("{}/authors/{uuid}?limit=100", app.config.endpoints.apps_backend)).send().await else { return vec![] };
     let v: Value = response.json().await.unwrap_or_default();
     v["items"].as_array().into_iter().flatten().filter(|a| a["app_id"].is_string())
         .map(|a| json!({"app_id":a["app_id"],"name":a["name"],"logo_url":a["logo"].as_str().filter(|l| l.starts_with("https://"))})).collect()
@@ -390,7 +390,7 @@ pub async fn authors(app: &App, app_id: &str) -> Result<Vec<Value>> {
     if app.config.endpoints.apps_backend.is_empty() {
         return Ok(vec![]);
     }
-    let response = app.http.get(format!("{}/v1/apps/{app_id}/authors", app.config.endpoints.apps_backend)).send().await?;
+    let response = app.http.get(format!("{}/apps/{app_id}/authors", app.config.endpoints.apps_backend)).send().await?;
     if response.status() == StatusCode::NOT_FOUND {
         return Ok(vec![]);
     }

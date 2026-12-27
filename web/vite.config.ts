@@ -4,7 +4,7 @@ import { site } from "./server/site.js";
 
 /** Runs the site's own server code (server/site.ts) here, for the addresses vercel.json gives it on Vercel. */
 const serve: Connect.NextHandleFunction = async (req, res, next) => {
-  if (!/^\/((api|auth|v1)\/|(healthz|readyz)(\?|$))/.test(req.url ?? "")) return next();
+  if (!/^\/(api|auth|health|healthz|readyz)(\/|\?|$)/.test(req.url ?? "")) return next();
   const body = req.method === "GET" || req.method === "HEAD" ? {} : { body: Readable.toWeb(req) as BodyInit, duplex: "half" };
   try {
     const answer = await site(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, ...body }));

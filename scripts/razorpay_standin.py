@@ -54,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
             FAULTS.remove(fault)
         if fault and "refuse" in fault:
             return self.reply(fault["refuse"], {"error": {"code": "BAD_REQUEST_ERROR", "description": "Refused by the stand-in."}})
-        if self.command == "POST" and self.path == "/v1/payments/create/recurring":
+        if self.command == "POST" and self.path == "/payments/create/recurring":
             status, parsed = charge(json.loads(raw))
             print(f"stood in for payments/create/recurring: {status} {json.dumps(parsed)[:120]}", flush=True)
         else:
@@ -81,5 +81,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     assert lab.KEY_ID.startswith("rzp_test_"), "the stand-in only ever runs with Razorpay test keys"
-    print(f"razorpay stand-in on http://127.0.0.1:{PORT}/v1", flush=True)
+    print(f"razorpay stand-in on http://127.0.0.1:{PORT}/", flush=True)
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else PORT), Handler).serve_forever()

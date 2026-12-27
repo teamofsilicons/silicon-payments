@@ -11,18 +11,18 @@ The backend of Silicon Payments: one Rust program, `payments-api`, with the API,
 A request goes through `src/main.rs`, which holds the settings, the routes and two checks that run around every route:
 
 1. `auth::protect` refuses a browser change that does not come from the site's own address, and adds the security headers.
-2. `idempotent` makes changes safe to repeat. Every change under `/v1/` needs an `Idempotency-Key` header. The first answer is saved in `operations`, and the same key gets the same answer again. Sign-in, the local test routes and Razorpay's webhook are left out.
+2. `idempotent` makes changes safe to repeat. Every change under `/` needs an `Idempotency-Key` header. The first answer is saved in `operations`, and the same key gets the same answer again. Sign-in, the local test routes and Razorpay's webhook are left out.
 
 Then one of four files answers:
 
 | File | Addresses | Who calls it |
 |---|---|---|
-| `src/auth.rs` | `/auth/start`, `/auth/callback`, `/v1/auth/*`, `/v1/me` | Sign-in, for everybody |
-| `src/api.rs` | `/v1/balance`, `history`, `quote`, `topups`, `auto-topup`, `budgets`, `limits`, `requests`, `checkouts`, `payments`, `subscriptions`, `org/*`, `reports`, `razorpay/webhook` | Carbons, Silicons and orgs; Razorpay |
-| `src/seller.rs` | `/v1/apps/{app}/*`: products, checkouts, customers, refunds, earnings, payouts, webhook, analytics, org funds | An app's backend, or one of its authors |
-| `src/admin.rs` | `/v1/admin/*` | Admins at Team of Silicons |
+| `src/auth.rs` | `/auth/start`, `/auth/callback`, `/auth/*`, `/me` | Sign-in, for everybody |
+| `src/api.rs` | `/balance`, `history`, `quote`, `topups`, `auto-topup`, `budgets`, `limits`, `requests`, `checkouts`, `payments`, `subscriptions`, `org/*`, `reports`, `razorpay/webhook` | Carbons, Silicons and orgs; Razorpay |
+| `src/seller.rs` | `/apps/{app}/*`: products, checkouts, customers, refunds, earnings, payouts, webhook, analytics, org funds | An app's backend, or one of its authors |
+| `src/admin.rs` | `/admin/*` | Admins at Team of Silicons |
 
-`payments-api migrate` brings the database up to date and ends. `payments-api serve` is the server; it never changes the tables. `/healthz` says that the program runs and asks nobody. `/readyz` says that it can work: its database answers and is up to date, and it is not stopping. `/v1/meta` says which version and addresses this server has. Every endpoint is described in [docs/api.md](../../docs/api.md); there is no OpenAPI file.
+`payments-api migrate` brings the database up to date and ends. `payments-api serve` is the server; it never changes the tables. `/healthz` says that the program runs and asks nobody. `/readyz` says that it can work: its database answers and is up to date, and it is not stopping. `/meta` says which version and addresses this server has. Every endpoint is described in [docs/api.md](../../docs/api.md); there is no OpenAPI file.
 
 - **Money** moves only in `src/ledger.rs`. Each function runs in one database transaction, locks the balance first, and writes the history in the same transaction. `src/money.rs` has the rules that need no database: fees, currencies, smallest amounts and periods.
 - **Razorpay** (`src/razorpay.rs`) only brings money in and sends refunds back. A top-up counts once Razorpay confirms it, and one payment is never added twice.
@@ -59,7 +59,7 @@ All are environment variables, read when the server starts. `src/endpoints.rs` h
 | `SILICON_DEVELOPERS_URL` | Where app authors manage their apps, as a link |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Razorpay |
 | `PAYMENTS_RAZORPAY_URL`, `PAYMENTS_FX_URL`, `PAYMENTS_POSTMARK_URL` | Razorpay's API, the exchange rates and Postmark. Changed only by tests. |
-| `PAYMENTS_ENVIRONMENT` | `production`, `staging` or `development`; `production` when it is not set. `production` refuses to start without `https` addresses, live Razorpay keys and Razorpay's own address. The `/v1/dev/*` routes exist only outside production. |
+| `PAYMENTS_ENVIRONMENT` | `production`, `staging` or `development`; `production` when it is not set. `production` refuses to start without `https` addresses, live Razorpay keys and Razorpay's own address. The `/dev/*` routes exist only outside production. |
 | `PAYMENTS_DELIVERY` | `local` keeps every notification on this machine |
 | `PAYMENTS_ADMINS` | Account uuids of admins, with commas between them |
 | `PAYMENTS_POSTMARK_TOKEN` | Email. Without it only Silicon Ting is used. |

@@ -4,7 +4,7 @@
 Used by scripts/acceptance.py and scripts/economics.py, and handy in a Python shell:
 
     from lab import *
-    asha = carbon("asha"); pay = Pay(asha); pay.get("/v1/balance")
+    asha = carbon("asha"); pay = Pay(asha); pay.get("/balance")
 """
 import base64
 import json
@@ -79,14 +79,14 @@ def carbon(label, handle=None):
     t = unique()
     account = {"kind": "carbon", "ip": f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}.{1 + secrets.randbelow(254)}", "cookies": {}}
     email = f"pay.{label}.{t}@example.test"
-    flow = _site(account, "POST", "/v1/flows", {"app_id": "silicon-accounts", "redirect_uri": f"{SITE}/", "state": f"p-{t}", "timezone": "Asia/Kolkata"})["flow"]["id"]
+    flow = _site(account, "POST", "/flows", {"app_id": "silicon-accounts", "redirect_uri": f"{SITE}/", "state": f"p-{t}", "timezone": "Asia/Kolkata"})["flow"]["id"]
     after = http("GET", f"{MESSAGING}/_messages?limit=1")[1].get("last_seq", 0)
-    _site(account, "POST", f"/v1/flows/{flow}/email", {"email": email})
+    _site(account, "POST", f"/flows/{flow}/email", {"email": email})
     query = urllib.parse.urlencode({"to": email, "after": after, "subject": "is your Silicon Accounts code", "timeout_ms": 15000})
     code = http("GET", f"{MESSAGING}/_messages/wait?{query}")[1]["code"]
-    prefill = _site(account, "POST", f"/v1/flows/{flow}/verify", {"code": code})["flow"]["signup"]
-    _site(account, "POST", f"/v1/flows/{flow}/signup", {"display_name": label.title(), "id": f"c:{handle or f'{label}_{t}'}", "timezone": prefill["timezone"], "dob": prefill["dob"]})
-    me = _site(account, "GET", "/v1/me")
+    prefill = _site(account, "POST", f"/flows/{flow}/verify", {"code": code})["flow"]["signup"]
+    _site(account, "POST", f"/flows/{flow}/signup", {"display_name": label.title(), "id": f"c:{handle or f'{label}_{t}'}", "timezone": prefill["timezone"], "dob": prefill["dob"]})
+    me = _site(account, "GET", "/me")
     return {**account, "email": email, "id": me["id"], "uuid": me["uuid"], "display_name": me["display_name"], "pfp_url": me["pfp_url"]}
 
 
@@ -95,7 +95,7 @@ def admin():
     path = ROOT / ".dev/lab-admin.json"
     if path.exists():
         account = json.loads(path.read_text())
-        if http("GET", f"{SITE}/v1/me", headers={"cookie": "; ".join(f"{k}={v}" for k, v in account["cookies"].items()), "origin": SITE})[0] == 200:
+        if http("GET", f"{SITE}/me", headers={"cookie": "; ".join(f"{k}={v}" for k, v in account["cookies"].items()), "origin": SITE})[0] == 200:
             return account
     account = carbon("tosadmin", handle="tosadmin")
     path.write_text(json.dumps(account))
@@ -106,23 +106,23 @@ def admin():
 def silicon(custodian, label):
     """A new Silicon whose custodian is the given Carbon, signed in with its STK."""
     handle = f"si:{label}_{unique()}"
-    created = _site(custodian, "POST", "/v1/me/silicons", {"id": handle, "display_name": label.title(), "timezone": "Asia/Kolkata"})
+    created = _site(custodian, "POST", "/me/silicons", {"id": handle, "display_name": label.title(), "timezone": "Asia/Kolkata"})
     account = {"kind": "silicon", "ip": custodian["ip"], "id": handle, "custodian": custodian["uuid"]}
-    signed = _site(account, "POST", "/v1/silicons/login", {"id": handle, "stk": created["stk"], "client_label": "payments lab"})
+    signed = _site(account, "POST", "/silicons/login", {"id": handle, "stk": created["stk"], "client_label": "payments lab"})
     account["token"] = signed.get("access_token") or signed["tokens"]["access_token"]
-    account["uuid"] = _site(account, "GET", "/v1/me")["uuid"]
+    account["uuid"] = _site(account, "GET", "/me")["uuid"]
     return account
 
 
 def delete_silicon(custodian, account):
     """The custodian deletes their Silicon in Silicon Accounts."""
-    _site(custodian, "DELETE", f"/v1/me/silicons/{account['uuid']}", {"confirm": account["id"]})
+    _site(custodian, "DELETE", f"/me/silicons/{account['uuid']}", {"confirm": account["id"]})
 
 
 def proof(app_id="demo-write"):
     """An App verification proof from a seller app to Silicon Payments (what a seller's server sends)."""
     basic = base64.b64encode(f"{app_id}:{RUNTIME['demo_app_secret']}".encode()).decode()
-    status, parsed, _ = http("POST", f"{SITE}/v1/proofs/app-verification", {"receiving_app": "silicon-payments", "scopes": ["payments.sell"], "access_ttl_seconds": 1800},
+    status, parsed, _ = http("POST", f"{SITE}/proofs/app-verification", {"receiving_app": "silicon-payments", "scopes": ["payments.sell"], "access_ttl_seconds": 1800},
         {"authorization": f"Basic {basic}"})
     if status >= 300:
         raise RuntimeError(f"issuing a proof for {app_id} answered {status}: {parsed}")
@@ -154,8 +154,8 @@ class Pay:
         if app:
             self.auth = f"Proof {proof(app)}"
         else:
-            slt = _site(account, "POST", "/v1/me/short-lived-tokens", {"app_id": "silicon-payments"})
-            status, signed, _ = http("POST", f"{API}/v1/auth/slt", {"slt": slt.get("slt") or slt.get("token")})
+            slt = _site(account, "POST", "/me/short-lived-tokens", {"app_id": "silicon-payments"})
+            status, signed, _ = http("POST", f"{API}/auth/slt", {"slt": slt.get("slt") or slt.get("token")})
             if status != 200:
                 raise RuntimeError(f"signing {account['id']} in to Silicon Payments answered {status}: {signed}")
             self.auth = f"Bearer {signed['session_token']}"
@@ -190,29 +190,29 @@ class Pay:
 
     def add_money(self, cents, country="IN", method="upi", succeed=True, **more):
         """Adds money the real way: a top-up, a Razorpay test payment for its order, then the confirmation."""
-        topup = self.post("/v1/topups", {"cents": cents, "country": country, **more})
+        topup = self.post("/topups", {"cents": cents, "country": country, **more})
         return self.finish(topup, method, succeed)
 
     def finish(self, topup, method="upi", succeed=True):
         order = topup.get("razorpay") or topup["topup"].get("razorpay") or {}
         top = topup.get("topup", topup)
         if top.get("mode") == "test" or not order:
-            return self.post(f"/v1/topups/{top['id']}/confirm", {})
+            return self.post(f"/topups/{top['id']}/confirm", {})
         extra = {"customer_id": order["customer_id"], "recurring": 1} if order.get("recurring") else None
         paid = razorpay_pay(order["order_id"], order["amount"], order["currency"], method, succeed=succeed, extra=extra)
         if paid.get("error") == "timed out":
             # Razorpay's test bank sometimes never answers. A person would try again, then look whether it went through.
             paid = razorpay_pay(order["order_id"], order["amount"], order["currency"], method, succeed=succeed, extra=extra)
         if not paid.get("razorpay_payment_id"):
-            checked = self.post(f"/v1/topups/{top['id']}/check", {}, expect=None) if succeed else {}
+            checked = self.post(f"/topups/{top['id']}/check", {}, expect=None) if succeed else {}
             return checked if checked.get("paid") else {"failed": paid, "topup": top}
-        return self.post(f"/v1/topups/{top['id']}/confirm", {"razorpay_payment_id": paid["razorpay_payment_id"], "razorpay_signature": paid["razorpay_signature"]})
+        return self.post(f"/topups/{top['id']}/confirm", {"razorpay_payment_id": paid["razorpay_payment_id"], "razorpay_signature": paid["razorpay_signature"]})
 
 
 def dev(path, body=None):
-    status, parsed, _ = http("POST" if body is not None else "GET", f"{API}/v1/dev/{path}", body)
+    status, parsed, _ = http("POST" if body is not None else "GET", f"{API}/dev/{path}", body)
     if status >= 300:
-        raise RuntimeError(f"/v1/dev/{path} answered {status}: {parsed}")
+        raise RuntimeError(f"/dev/{path} answered {status}: {parsed}")
     return parsed
 
 
@@ -323,4 +323,4 @@ def usd(cents):
 
 
 if __name__ == "__main__":
-    print(json.dumps({"accounts": http("GET", f"{SITE}/v1/meta")[0], "payments": http("GET", f"{API}/healthz")[1]}))
+    print(json.dumps({"accounts": http("GET", f"{SITE}/meta")[0], "payments": http("GET", f"{API}/healthz")[1]}))

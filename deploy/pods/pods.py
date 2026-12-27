@@ -148,7 +148,7 @@ class Server:
 
     def sign_in(self, name):
         """name: 'asha' a Carbon, 'si.nova' a Silicon of c:asha, or as standin.py describes."""
-        answer = self.post("/v1/auth/slt", {"slt": f"slt-{name}-{uuid.uuid4().hex}"})
+        answer = self.post("/auth/slt", {"slt": f"slt-{name}-{uuid.uuid4().hex}"})
         assert answer.status == 200, answer
         TOKENS.add(answer.body["session_token"])
         return User(name, answer.body["session_token"], answer.body["account"]["uuid"])
@@ -188,12 +188,12 @@ def razorpay_says(server, event, payment, event_id, signature=None):
     """Razorpay's own message about a payment, signed as Razorpay signs it."""
     body = json.dumps({"event": event, "payload": {"payment": {"entity": payment}, **({"order": {"entity": {"id": payment["order_id"]}}} if event == "order.paid" else {})}})
     headers = {"x-razorpay-event-id": event_id, "x-razorpay-signature": signed("TEST_WEBHOOK_SECRET", body) if signature is None else signature}
-    return server.call("POST", "/v1/razorpay/webhook", raw=body.encode(), headers=headers, key="")
+    return server.call("POST", "/razorpay/webhook", raw=body.encode(), headers=headers, key="")
 
 
 def confirm(server, user, topup, payment):
     """What the browser sends after a payment."""
-    return server.post(f"/v1/topups/{topup}/confirm", {"razorpay_payment_id": payment["id"], "razorpay_signature": signed("TEST_KEY_SECRET", f"{payment['order_id']}|{payment['id']}")}, token=user.token)
+    return server.post(f"/topups/{topup}/confirm", {"razorpay_payment_id": payment["id"], "razorpay_signature": signed("TEST_KEY_SECRET", f"{payment['order_id']}|{payment['id']}")}, token=user.token)
 
 
 def at_once(*calls):

@@ -19,9 +19,9 @@ export const until = (at: number) => {
 
 export function Home({ me }: { me: Me }) {
   const mode = useMode();
-  const balance = useLoad<any>(`/v1/balance?mode=${mode}`);
-  const subscriptions = useLoad<{ items: any[] }>(`/v1/subscriptions?mode=${mode}`);
-  const history = useLoad<{ items: any[] }>(`/v1/history?mode=${mode}&limit=6`);
+  const balance = useLoad<any>(`/balance?mode=${mode}`);
+  const subscriptions = useLoad<{ items: any[] }>(`/subscriptions?mode=${mode}`);
+  const history = useLoad<{ items: any[] }>(`/history?mode=${mode}&limit=6`);
   const renewing = (subscriptions.data?.items ?? []).filter(s => s.status === "active" && !s.cancel_at_period_end).sort((a, b) => a.period_end - b.period_end);
   const refresh = () => (balance.reload(), history.reload());
   const managed = balance.data?.view === "balance";
@@ -79,7 +79,7 @@ function TheBudget({ b, reload }: { b: any; reload: () => void }) {
       />
       {b.budget ? null : <EmptyState icon={<Inbox size={16} />} title="No budget yet" description={`${from} has not given you a budget. Ask for one and say what it is for.`} action={<Button variant="primary" onClick={() => setAsking(true)}>Ask for Money</Button>} />}
       <Ask open={asking} onClose={() => setAsking(false)} title="Ask for money" description={`${from} is told by Silicon Ting. A request that is not answered in 2 weeks closes.`} action="Send Request" done="Request sent"
-        disabled={!cents(dollars)} onSubmit={() => api("/v1/requests", "POST", { kind: "money", cents: cents(dollars), note, mode }).then(reload)}>
+        disabled={!cents(dollars)} onSubmit={() => api("/requests", "POST", { kind: "money", cents: cents(dollars), note, mode }).then(reload)}>
         <Dollars label="How much" value={dollars} onChange={setDollars} />
         <Textarea label="What it is for" value={note} onChange={e => setNote(e.target.value)} />
       </Ask>
@@ -90,8 +90,8 @@ function TheBudget({ b, reload }: { b: any; reload: () => void }) {
 /** What waits for a decision, or soon will: it is only here when there is something. */
 function Needs({ spendable, subscriptions, renewing }: { spendable: number; subscriptions: any[]; renewing: any[] }) {
   const mode = useMode();
-  const open = useLoad<{ items: any[] }>(`/v1/requests?mode=${mode}&status=open`);
-  const budgets = useLoad<any>(`/v1/budgets?mode=${mode}`);
+  const open = useLoad<{ items: any[] }>(`/requests?mode=${mode}&status=open`);
+  const budgets = useLoad<any>(`/budgets?mode=${mode}`);
   const requests = open.data?.items ?? [];
   const nameOf = (r: any) => [...(budgets.data?.items ?? []), ...(budgets.data?.without_budget ?? [])].find(h => h.holder === r.silicon)?.holder_name || r.silicon_id;
   const overdue = subscriptions.filter(s => s.status === "past_due");
@@ -132,11 +132,11 @@ function Places({ b, reload }: { b: any; reload: () => void }) {
         <Row lead={<span className="rowIcon purse" aria-hidden="true"><Mark /></span>} title="Yours to spend" amount={usd(b.spendable_cents)} />
         {b.set_aside.map((s: any) => (
           <Row key={s.budget_id} wideEnd lead={<Face id={s.holder_id} uuid={s.holder} />} title={`Set aside for ${s.holder_id}`} amount={usd(s.cents)}
-            end={<Button size="sm" variant="secondary" loading={busy} onClick={() => back(`/v1/budgets/${encodeURIComponent(s.holder_id)}/take-back`)}>Take Back</Button>} />
+            end={<Button size="sm" variant="secondary" loading={busy} onClick={() => back(`/budgets/${encodeURIComponent(s.holder_id)}/take-back`)}>Take Back</Button>} />
         ))}
         {b.app_funds.map((f: any) => (
           <Row key={f.app_id} wideEnd icon={<LayoutGrid size={16} />} title={`Given to ${f.app_id}`} amount={usd(f.cents)}
-            end={<Button size="sm" variant="secondary" loading={busy} onClick={() => back(`/v1/org/app-funds/${encodeURIComponent(f.app_id)}/take-back`)}>Take Back</Button>} />
+            end={<Button size="sm" variant="secondary" loading={busy} onClick={() => back(`/org/app-funds/${encodeURIComponent(f.app_id)}/take-back`)}>Take Back</Button>} />
         ))}
       </Rows>
     </Section>
@@ -145,7 +145,7 @@ function Places({ b, reload }: { b: any; reload: () => void }) {
 
 function Silicons({ me }: { me: Me }) {
   const mode = useMode();
-  const load = useLoad<any>(`/v1/budgets?mode=${mode}`);
+  const load = useLoad<any>(`/budgets?mode=${mode}`);
   // Money taken back above changes what a card here has left.
   useEffect(() => {
     window.addEventListener(CHANGED, load.reload);
@@ -181,7 +181,7 @@ function Silicons({ me }: { me: Me }) {
 
 function Coming({ renewing, managed }: { renewing: any[]; managed: boolean }) {
   const mode = useMode();
-  const auto = useLoad<any>(managed && mode === "live" ? "/v1/auto-topup" : null).data?.auto_topup;
+  const auto = useLoad<any>(managed && mode === "live" ? "/auto-topup" : null).data?.auto_topup;
   const topup = auto?.status === "active" && auto.next_at ? auto : null;
   if (!renewing.length && !topup) return null;
   return (

@@ -51,7 +51,7 @@ const every = (p: { cents: number; period?: string | null }) => `${usd(p.cents)}
 const Page = ({ children, ...rest }: ComponentProps<typeof PlainPage>) => <PlainPage {...rest}><div className="selling">{children}</div></PlainPage>;
 
 export function SellerApps() {
-  const load = useLoad<{ items: { app_id: string; name: string; logo_url?: string | null }[] }>("/v1/apps");
+  const load = useLoad<{ items: { app_id: string; name: string; logo_url?: string | null }[] }>("/apps");
   const [app, setApp] = useState("");
   const listed = load.data?.items ?? [];
   const apps = [...listed, ...rememberedApps().filter(id => !listed.some(a => a.app_id === id)).map(id => ({ app_id: id, name: localStorage.getItem(`${APPS}:${id}`) ?? id, logo_url: null }))];
@@ -90,7 +90,7 @@ export function Seller({ app, home, tab, id }: { app: string; home: string; tab:
   const chosen = useMode();
   // A demo shop only has pretend money, whatever the switch says.
   const mode = demo ? "test" : chosen;
-  const base = `/v1/apps/${encodeURIComponent(app)}`;
+  const base = `/apps/${encodeURIComponent(app)}`;
   const seller = useLoad<any>(`${base}/seller?mode=${mode}`);
   const [status, setStatus] = useState("all");
   const s = seller.data?.seller;
@@ -581,7 +581,7 @@ function Product(props: Props & { id: string }) {
   const [made, setMade] = useState<any>(null);
   const { act, busy, error } = useAct();
   const { backend } = useLinks();
-  const snippet = `curl -X POST "${backend}/v1/apps/${app}/checkouts" \\
+  const snippet = `curl -X POST "${backend}/apps/${app}/checkouts" \\
   -H "Authorization: Proof $PROOF_TOKEN" \\
   -H "Idempotency-Key: order-1017" \\
   -H "Content-Type: application/json" \\

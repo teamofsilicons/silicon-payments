@@ -35,7 +35,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def caller(self):
-        request = urllib.request.Request(f"{ACCOUNTS}/v1/userinfo", headers={"authorization": self.headers.get("authorization", "")})
+        request = urllib.request.Request(f"{ACCOUNTS}/userinfo", headers={"authorization": self.headers.get("authorization", "")})
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
                 return json.load(response).get("uuid")
@@ -45,12 +45,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parts = self.path.split("?")[0].strip("/").split("/")
         data = directory()
-        if parts[:2] == ["v1", "apps"] and parts[3:] == ["authors"]:
+        if parts[:1] == ["apps"] and parts[3:] == ["authors"]:
             return self.reply(200, {"items": data.get("authors", {}).get(parts[2], [])})
-        if parts[:2] == ["v1", "authors"] and len(parts) == 3:
+        if parts[:1] == ["authors"] and len(parts) == 3:
             mine = [app for app, people in data.get("authors", {}).items() if any(p["uuid"] == parts[2] for p in people)]
             return self.reply(200, {"items": [{"app_id": app, "name": app.replace("-", " ").title(), "logo": ""} for app in mine]})
-        if parts[:3] == ["v1", "integrations", "silicon-payments"]:
+        if parts[:2] == ["integrations", "silicon-payments"]:
             uuid = self.caller()
             if not uuid:
                 return self.reply(401, {"error": {"code": "authentication_required", "message": "Sign in."}})

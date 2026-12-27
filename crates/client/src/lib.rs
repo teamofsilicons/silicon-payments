@@ -216,269 +216,269 @@ impl Client {
 
     /// What this server is: `app_id`, URLs, version. Needs no sign-in.
     pub async fn meta(&self) -> Result<Value> {
-        self.get("/v1/meta", &[]).await
+        self.get("/meta", &[]).await
     }
     /// Signs a Carbon or Silicon in with a single-use token from Silicon Accounts. Returns `session_token` and `account`.
     pub async fn login(&self, slt: &str) -> Result<Value> {
-        self.post("/v1/auth/slt", &json!({"slt": slt})).await
+        self.post("/auth/slt", &json!({"slt": slt})).await
     }
     pub async fn logout(&self) -> Result<Value> {
-        self.post("/v1/auth/logout", &json!({})).await
+        self.post("/auth/logout", &json!({})).await
     }
     /// Who is signed in: the account, its custodian or org, and whether it is a Carbon or a Silicon.
     pub async fn me(&self) -> Result<Value> {
-        self.get("/v1/me", &[]).await
+        self.get("/me", &[]).await
     }
     /// Reports a bug to Team of Silicons, with the link of a pull request if you also patched it.
     pub async fn report(&self, message: &str, pr: Option<&str>) -> Result<Value> {
-        self.post("/v1/reports", &json!({"message": message, "pr": pr})).await
+        self.post("/reports", &json!({"message": message, "pr": pr})).await
     }
 
     // ---- a Silicon Balance
 
     /// A Carbon or an org's owner sees the balance. A Silicon or a member sees its budget.
     pub async fn balance(&self, mode: &str) -> Result<Value> {
-        self.get("/v1/balance", &[("mode", mode)]).await
+        self.get("/balance", &[("mode", mode)]).await
     }
     /// Everything that happened to the balance, newest first. `before` is the `id` of the last entry you have.
     pub async fn history(&self, mode: &str, limit: u32, before: Option<&str>) -> Result<Value> {
-        self.get("/v1/history", &[("mode", mode), ("limit", &limit.to_string()), ("before", before.unwrap_or(""))]).await
+        self.get("/history", &[("mode", mode), ("limit", &limit.to_string()), ("before", before.unwrap_or(""))]).await
     }
     /// What adding `cents` costs in the currency of `country` (two letters), with tax.
     pub async fn quote(&self, cents: i64, country: &str) -> Result<Value> {
-        self.get("/v1/quote", &[("cents", &cents.to_string()), ("country", country)]).await
+        self.get("/quote", &[("cents", &cents.to_string()), ("country", country)]).await
     }
     /// Starts adding money. Money needs a bank or a card, so the answer has `finish_url` to open in a browser.
     /// Body: `cents`, `country`, and optionally `checkout_id`, `mode`.
     pub async fn add_money(&self, body: &Value) -> Result<Value> {
-        self.post("/v1/topups", body).await
+        self.post("/topups", body).await
     }
     pub async fn topups(&self, mode: &str) -> Result<Value> {
-        self.get("/v1/topups", &[("mode", mode)]).await
+        self.get("/topups", &[("mode", mode)]).await
     }
     /// One top-up you started, with what a browser needs to finish paying it.
     pub async fn topup(&self, id: &str) -> Result<Value> {
-        self.get(&format!("/v1/topups/{id}"), &[]).await
+        self.get(&format!("/topups/{id}"), &[]).await
     }
     /// Asks Razorpay whether a top-up was paid, and adds the money if it was. Safe to call any number of times.
     pub async fn check_topup(&self, id: &str) -> Result<Value> {
-        self.post(&format!("/v1/topups/{id}/check"), &json!({})).await
+        self.post(&format!("/topups/{id}/check"), &json!({})).await
     }
     pub async fn auto_topup(&self) -> Result<Value> {
-        self.get("/v1/auto-topup", &[]).await
+        self.get("/auto-topup", &[]).await
     }
     /// A fixed amount every month. Body: `cents`, `country`.
     pub async fn set_auto_topup(&self, body: &Value) -> Result<Value> {
-        self.put("/v1/auto-topup", body).await
+        self.put("/auto-topup", body).await
     }
     pub async fn stop_auto_topup(&self) -> Result<Value> {
-        self.send(reqwest::Method::DELETE, "/v1/auto-topup", &[], None).await
+        self.send(reqwest::Method::DELETE, "/auto-topup", &[], None).await
     }
 
     // ---- budgets, limits and requests
 
     pub async fn budgets(&self, mode: &str) -> Result<Value> {
-        self.get("/v1/budgets", &[("mode", mode)]).await
+        self.get("/budgets", &[("mode", mode)]).await
     }
     /// Gives or changes a budget. `holder` is `si:…`, `c:…` or a uuid.
     /// Body: `cents`, `kind` (`shared` | `set_aside`), `cadence` (`once` | `monthly`),
     /// `max_payment_cents`, `approval_above_cents`, and for an org `scope` (`everywhere` | `only` | `except`) with `scope_apps`.
     pub async fn set_budget(&self, holder: &str, body: &Value) -> Result<Value> {
-        self.put(&format!("/v1/budgets/{holder}"), body).await
+        self.put(&format!("/budgets/{holder}"), body).await
     }
     /// `action` is `pause`, `resume`, `take-back` or `remove`.
     pub async fn budget_action(&self, holder: &str, action: &str, mode: &str) -> Result<Value> {
-        self.post(&format!("/v1/budgets/{holder}/{action}"), &json!({"mode": mode})).await
+        self.post(&format!("/budgets/{holder}/{action}"), &json!({"mode": mode})).await
     }
     /// A Silicon passes some of its budget to another Silicon of the same custodian. Body: `to`, `cents`.
     pub async fn pass_budget(&self, body: &Value) -> Result<Value> {
-        self.post("/v1/budget/pass", body).await
+        self.post("/budget/pass", body).await
     }
     /// Limits for every Silicon of this balance. Body: `max_payment_cents`, `approval_above_cents`, `allow_passing`.
     pub async fn set_limits(&self, body: &Value) -> Result<Value> {
-        self.send(reqwest::Method::PATCH, "/v1/limits", &[], Some(body)).await
+        self.send(reqwest::Method::PATCH, "/limits", &[], Some(body)).await
     }
     pub async fn requests(&self, mode: &str, status: Option<&str>) -> Result<Value> {
-        self.get("/v1/requests", &[("mode", mode), ("status", status.unwrap_or(""))]).await
+        self.get("/requests", &[("mode", mode), ("status", status.unwrap_or(""))]).await
     }
     /// A Silicon asks its custodian. Body: `kind` (`money` | `payment` | `subscription`), `cents` or `checkout_id`, `note`.
     pub async fn request(&self, body: &Value) -> Result<Value> {
-        self.post("/v1/requests", body).await
+        self.post("/requests", body).await
     }
     /// Body: `answer` (`buy` | `give` | `approve` | `decline`), `note`, and for `give` optionally `cents` and `kind`.
     pub async fn answer_request(&self, id: &str, body: &Value) -> Result<Value> {
-        self.post(&format!("/v1/requests/{id}/answer"), body).await
+        self.post(&format!("/requests/{id}/answer"), body).await
     }
 
     // ---- paying
 
     /// A checkout as its buyer sees it: what it is, who sells it, and whether the balance or budget covers it.
     pub async fn checkout(&self, id: &str) -> Result<Value> {
-        self.get(&format!("/v1/checkouts/{id}"), &[]).await
+        self.get(&format!("/checkouts/{id}"), &[]).await
     }
     /// Pays a checkout from the balance, or for a Silicon from its budget. For a subscription this also agrees
     /// to its price every period until cancelled. `needs_approval: true` means it became a request instead.
     pub async fn pay(&self, checkout_id: &str) -> Result<Value> {
-        self.post(&format!("/v1/checkouts/{checkout_id}/pay"), &json!({})).await
+        self.post(&format!("/checkouts/{checkout_id}/pay"), &json!({})).await
     }
     pub async fn payments(&self, mode: &str) -> Result<Value> {
-        self.get("/v1/payments", &[("mode", mode)]).await
+        self.get("/payments", &[("mode", mode)]).await
     }
     /// A payment with its receipt.
     pub async fn payment(&self, id: &str) -> Result<Value> {
-        self.get(&format!("/v1/payments/{id}"), &[]).await
+        self.get(&format!("/payments/{id}"), &[]).await
     }
     pub async fn subscriptions(&self, mode: &str) -> Result<Value> {
-        self.get("/v1/subscriptions", &[("mode", mode)]).await
+        self.get("/subscriptions", &[("mode", mode)]).await
     }
     /// Stays active until the end of the period already paid for, then ends.
     pub async fn cancel_subscription(&self, id: &str) -> Result<Value> {
-        self.post(&format!("/v1/subscriptions/{id}/cancel"), &json!({})).await
+        self.post(&format!("/subscriptions/{id}/cancel"), &json!({})).await
     }
 
     // ---- an org
 
     pub async fn org_members(&self) -> Result<Value> {
-        self.get("/v1/org/members", &[]).await
+        self.get("/org/members", &[]).await
     }
     /// What every member spent, by member, by app and by day.
     pub async fn org_spending(&self, mode: &str, days: u32) -> Result<Value> {
-        self.get("/v1/org/spending", &[("mode", mode), ("days", &days.to_string())]).await
+        self.get("/org/spending", &[("mode", mode), ("days", &days.to_string())]).await
     }
     pub async fn set_gstin(&self, gstin: &str) -> Result<Value> {
-        self.put("/v1/org/gstin", &json!({"gstin": gstin})).await
+        self.put("/org/gstin", &json!({"gstin": gstin})).await
     }
     /// Gives an app money to use for the org's members. Body: `app_id`, `cents`, `mode`.
     pub async fn fund_app(&self, body: &Value) -> Result<Value> {
-        self.post("/v1/org/app-funds", body).await
+        self.post("/org/app-funds", body).await
     }
     pub async fn take_back_app_fund(&self, app_id: &str, mode: &str) -> Result<Value> {
-        self.post(&format!("/v1/org/app-funds/{app_id}/take-back"), &json!({"mode": mode})).await
+        self.post(&format!("/org/app-funds/{app_id}/take-back"), &json!({"mode": mode})).await
     }
 
     // ---- a seller (an app or interface). `app` is its app id.
 
     /// Whether the app may sell, its fees right now, and how its checkout looks.
     pub async fn seller(&self, app: &str, mode: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/seller"), &[("mode", mode)]).await
+        self.get(&format!("/apps/{app}/seller"), &[("mode", mode)]).await
     }
     /// Asks Team of Silicons to let this app take real payments. Body: `sells` (what it sells).
     pub async fn request_selling(&self, app: &str, body: &Value) -> Result<Value> {
-        self.post(&format!("/v1/apps/{app}/seller/request"), body).await
+        self.post(&format!("/apps/{app}/seller/request"), body).await
     }
     pub async fn accept_agreement(&self, app: &str) -> Result<Value> {
-        self.post(&format!("/v1/apps/{app}/seller/agreement"), &json!({"accept": true})).await
+        self.post(&format!("/apps/{app}/seller/agreement"), &json!({"accept": true})).await
     }
     /// The checkout takes the app's name, logo, colours and fonts from Silicon Accounts. Body overrides: `text`, `logo_url`, `button`, `colors`.
     pub async fn set_checkout_style(&self, app: &str, body: &Value) -> Result<Value> {
-        self.put(&format!("/v1/apps/{app}/seller/checkout-style"), body).await
+        self.put(&format!("/apps/{app}/seller/checkout-style"), body).await
     }
     pub async fn products(&self, app: &str, mode: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/products"), &[("mode", mode)]).await
+        self.get(&format!("/apps/{app}/products"), &[("mode", mode)]).await
     }
     /// Body: `name`, `cents`, `description`, and for a subscription `kind: "subscription"` with `period: "month" | "year"`.
     pub async fn create_product(&self, app: &str, body: &Value) -> Result<Value> {
-        self.post(&format!("/v1/apps/{app}/products"), body).await
+        self.post(&format!("/apps/{app}/products"), body).await
     }
     /// Body: `name`, `description`, `active`. The price and period never change.
     pub async fn update_product(&self, app: &str, id: &str, body: &Value) -> Result<Value> {
-        self.send(reqwest::Method::PATCH, &format!("/v1/apps/{app}/products/{id}"), &[], Some(body)).await
+        self.send(reqwest::Method::PATCH, &format!("/apps/{app}/products/{id}"), &[], Some(body)).await
     }
     /// Body: `product_id`, or `name` with `cents` for a one time amount; and optionally `customer`, `success_url`,
     /// `cancel_url`, `metadata`, `mode`. Returns `url` for Carbons and `for_silicons` for Silicons. Open for a day.
     pub async fn create_checkout(&self, app: &str, body: &Value) -> Result<Value> {
-        self.post(&format!("/v1/apps/{app}/checkouts"), body).await
+        self.post(&format!("/apps/{app}/checkouts"), body).await
     }
     pub async fn checkouts(&self, app: &str, mode: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/checkouts"), &[("mode", mode)]).await
+        self.get(&format!("/apps/{app}/checkouts"), &[("mode", mode)]).await
     }
     /// A checkout as its seller sees it, with the payment once it is paid.
     pub async fn seller_checkout(&self, app: &str, id: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/checkouts/{id}"), &[]).await
+        self.get(&format!("/apps/{app}/checkouts/{id}"), &[]).await
     }
     /// Sales, newest first. `customer` narrows it to one account.
     pub async fn sales(&self, app: &str, mode: &str, customer: Option<&str>) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/payments"), &[("mode", mode), ("customer", customer.unwrap_or(""))]).await
+        self.get(&format!("/apps/{app}/payments"), &[("mode", mode), ("customer", customer.unwrap_or(""))]).await
     }
     /// One sale with its cost breakdown: what the buyer paid, the fee, what the seller earns, refunds, and when it can be paid out.
     pub async fn sale(&self, app: &str, id: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/payments/{id}"), &[]).await
+        self.get(&format!("/apps/{app}/payments/{id}"), &[]).await
     }
     /// Body: `reason`, and `cents` for a part. Without `cents` everything that is left is refunded.
     pub async fn refund(&self, app: &str, payment_id: &str, body: &Value) -> Result<Value> {
-        self.post(&format!("/v1/apps/{app}/payments/{payment_id}/refund"), body).await
+        self.post(&format!("/apps/{app}/payments/{payment_id}/refund"), body).await
     }
     pub async fn refunds(&self, app: &str, mode: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/refunds"), &[("mode", mode)]).await
+        self.get(&format!("/apps/{app}/refunds"), &[("mode", mode)]).await
     }
     pub async fn customers(&self, app: &str, mode: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/customers"), &[("mode", mode)]).await
+        self.get(&format!("/apps/{app}/customers"), &[("mode", mode)]).await
     }
     pub async fn customer(&self, app: &str, account: &str, mode: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/customers/{account}"), &[("mode", mode)]).await
+        self.get(&format!("/apps/{app}/customers/{account}"), &[("mode", mode)]).await
     }
     pub async fn subscribers(&self, app: &str, mode: &str, status: Option<&str>) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/subscriptions"), &[("mode", mode), ("status", status.unwrap_or(""))]).await
+        self.get(&format!("/apps/{app}/subscriptions"), &[("mode", mode), ("status", status.unwrap_or(""))]).await
     }
     /// Body: `reason`, and `immediately: true` to end it now instead of at the end of the paid period.
     pub async fn end_subscription(&self, app: &str, id: &str, body: &Value) -> Result<Value> {
-        self.post(&format!("/v1/apps/{app}/subscriptions/{id}/cancel"), body).await
+        self.post(&format!("/apps/{app}/subscriptions/{id}/cancel"), body).await
     }
     /// Pending (inside the 3 day hold), available and paid out, with every entry.
     pub async fn earnings(&self, app: &str, mode: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/earnings"), &[("mode", mode)]).await
+        self.get(&format!("/apps/{app}/earnings"), &[("mode", mode)]).await
     }
     pub async fn payouts(&self, app: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/payouts"), &[]).await
+        self.get(&format!("/apps/{app}/payouts"), &[]).await
     }
     /// What a payout would be right now, in which currency, and what sending it costs.
     pub async fn payout_quote(&self, app: &str, country: Option<&str>) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/payouts/quote"), &[("country", country.unwrap_or(""))]).await
+        self.get(&format!("/apps/{app}/payouts/quote"), &[("country", country.unwrap_or(""))]).await
     }
     /// Asks for everything available. The first time, send the details too: `legal_name`, `country`,
     /// `bank{account_number, ifsc | swift}`, `tax{pan | tax_id}`. Outside India also `confirm_cost_cents` from the quote.
     pub async fn request_payout(&self, app: &str, body: &Value) -> Result<Value> {
-        self.post(&format!("/v1/apps/{app}/payouts"), body).await
+        self.post(&format!("/apps/{app}/payouts"), body).await
     }
     pub async fn payout_details(&self, app: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/payout-details"), &[]).await
+        self.get(&format!("/apps/{app}/payout-details"), &[]).await
     }
     /// Changing bank details holds payouts for 48 hours and tells every author.
     pub async fn set_payout_details(&self, app: &str, body: &Value) -> Result<Value> {
-        self.put(&format!("/v1/apps/{app}/payout-details"), body).await
+        self.put(&format!("/apps/{app}/payout-details"), body).await
     }
     pub async fn webhook(&self, app: &str, mode: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/webhook"), &[("mode", mode)]).await
+        self.get(&format!("/apps/{app}/webhook"), &[("mode", mode)]).await
     }
     /// Body: `url`, `mode`, and `rotate: true` for a new secret. The secret is in the answer only when it is new.
     pub async fn set_webhook(&self, app: &str, body: &Value) -> Result<Value> {
-        self.put(&format!("/v1/apps/{app}/webhook"), body).await
+        self.put(&format!("/apps/{app}/webhook"), body).await
     }
     pub async fn remove_webhook(&self, app: &str, mode: &str) -> Result<Value> {
-        self.send(reqwest::Method::DELETE, &format!("/v1/apps/{app}/webhook"), &[("mode", mode)], None).await
+        self.send(reqwest::Method::DELETE, &format!("/apps/{app}/webhook"), &[("mode", mode)], None).await
     }
     /// Sends a `ping` event to the webhook.
     pub async fn test_webhook(&self, app: &str, mode: &str) -> Result<Value> {
-        self.send(reqwest::Method::POST, &format!("/v1/apps/{app}/webhook/test"), &[("mode", mode)], None).await
+        self.send(reqwest::Method::POST, &format!("/apps/{app}/webhook/test"), &[("mode", mode)], None).await
     }
     pub async fn deliveries(&self, app: &str, mode: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/deliveries"), &[("mode", mode)]).await
+        self.get(&format!("/apps/{app}/deliveries"), &[("mode", mode)]).await
     }
     pub async fn replay_delivery(&self, app: &str, id: &str) -> Result<Value> {
-        self.post(&format!("/v1/apps/{app}/deliveries/{id}/replay"), &json!({})).await
+        self.post(&format!("/apps/{app}/deliveries/{id}/replay"), &json!({})).await
     }
     /// Sales over the last `days`: gross, fees, refunds, net, by day, by country, by product, by kind of buyer,
     /// top customers, checkout conversion, and subscriptions (MRR, churn).
     pub async fn analytics(&self, app: &str, mode: &str, days: u32) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/analytics"), &[("mode", mode), ("days", &days.to_string())]).await
+        self.get(&format!("/apps/{app}/analytics"), &[("mode", mode), ("days", &days.to_string())]).await
     }
     /// Money orgs gave this app to use for their members.
     pub async fn org_funds(&self, app: &str, mode: &str) -> Result<Value> {
-        self.get(&format!("/v1/apps/{app}/org-funds"), &[("mode", mode)]).await
+        self.get(&format!("/apps/{app}/org-funds"), &[("mode", mode)]).await
     }
     /// Body: `cents`, `description`, and optionally `member`, `metadata`, `mode`.
     pub async fn charge_org_fund(&self, app: &str, org: &str, body: &Value) -> Result<Value> {
-        self.post(&format!("/v1/apps/{app}/org-funds/{org}/charge"), body).await
+        self.post(&format!("/apps/{app}/org-funds/{org}/charge"), body).await
     }
 }
 

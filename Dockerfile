@@ -10,7 +10,7 @@ RUN --mount=type=cache,id=silicon-payments-cargo,target=/usr/local/cargo/registr
 
 FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=build /out/server /server
-# A pod that forgets this setting must never open /v1/dev/*. The program itself defaults to production too.
+# A pod that forgets this setting must never open /dev/*. The program itself defaults to production too.
 ENV PAYMENTS_ENVIRONMENT=production
 EXPOSE 8080
 ENTRYPOINT ["/server"]

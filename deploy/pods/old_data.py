@@ -62,7 +62,7 @@ print("\n--- The server on it")
 stack(OLD + 'start_practice right-key -e PAYMENTS_ENCRYPTION_KEY="$TEST_ENCRYPTION_KEY"')
 stack(OLD + "start_practice wrong-key")
 standin.reset()
-asked = ("GET", "/v1/balance", 0, {"authorization": f"Bearer {rita.token}"}, "")
+asked = ("GET", "/balance", 0, {"authorization": f"Bearer {rita.token}"}, "")
 ready, right, ready_too, wrong = inside(("right-key", "GET", "/readyz", 30), ("right-key", *asked), ("wrong-key", "GET", "/readyz", 30), ("wrong-key", *asked))
 hosts = {e.get("host") for e in standin.log("https")}
 check("An old sign-in is found and opened: the server goes on to ask the real Accounts, which isn't there in this network. With another key it doesn't get that far",
@@ -72,14 +72,14 @@ sql("UPDATE sessions SET accounts='http://standin:9000'", "old")
 stack(OLD + "start_copy 3 -e PAYMENTS_TIMER=off")
 three = Server("copy-3")
 assert three.ready()
-answers = [three.get("/v1/balance", token=u.token) for u in (rita, old)]
+answers = [three.get("/balance", token=u.token) for u in (rita, old)]
 check("Old sign-ins work: one that is still good, and one that has to be refreshed first", [a.status for a in answers] == [200, 200], [a.status for a in answers])
-listed = three.get("/v1/admin/list/payouts", token=three.sign_in("admin").token).body["items"][0]
-check("The bank details of the seller and of the old payout can be read", three.get("/v1/apps/shop/payout-details", proof="shop").body["details"]["legal_name"] == "Shop LLP" and listed["details"] == DETAILS)
-same = three.post("/v1/topups", TOPUP, token=rita.token, key="practice-topup")
+listed = three.get("/admin/list/payouts", token=three.sign_in("admin").token).body["items"][0]
+check("The bank details of the seller and of the old payout can be read", three.get("/apps/shop/payout-details", proof="shop").body["details"]["legal_name"] == "Shop LLP" and listed["details"] == DETAILS)
+same = three.post("/topups", TOPUP, token=rita.token, key="practice-topup")
 check("An answer saved for an Idempotency-Key is given again", same.headers.get("idempotent-replayed") == "true" and same.body == SAVED["topup"].body, same.status)
 standin.reset()
-assert three.post("/v1/dev/tick", timeout=90).status == 200
+assert three.post("/dev/tick", timeout=90).status == 200
 hooks = standin.log("webhook")
 signed = all(h["signature"] == "v1=" + hmac.new(SECRET.encode(), f"{h['timestamp']}.{h['body']}".encode(), hashlib.sha256).hexdigest() for h in hooks)
 check("A webhook that waited is sent, signed with the old secret", hooks and signed, f"{len(hooks)} webhooks")

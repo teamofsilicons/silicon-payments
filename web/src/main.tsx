@@ -47,13 +47,13 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
   const mode = useMode();
   const { toast } = useToastStack();
   const carbon = me.kind === "carbon";
-  const requests = useLoad<{ items: unknown[] }>(carbon ? `/v1/requests?mode=${mode}&status=open` : null);
+  const requests = useLoad<{ items: unknown[] }>(carbon ? `/requests?mode=${mode}&status=open` : null);
   // Answering one changes the count beside it.
   useEffect(() => {
     window.addEventListener(CHANGED, requests.reload);
     return () => window.removeEventListener(CHANGED, requests.reload);
   }, [requests.reload]);
-  const others = useLoad<{ accounts: Account[] }>("/v1/auth/accounts").data?.accounts ?? [];
+  const others = useLoad<{ accounts: Account[] }>("/auth/accounts").data?.accounts ?? [];
   const waiting = requests.data?.items.length ?? 0;
   const links = useLinks();
   const at = (href: string) => (href === "/" ? path === "/" || path.startsWith("/add-money") : path === href || path.startsWith(`${href}/`));
@@ -85,12 +85,12 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
     ));
 
   const signOut = async () => {
-    await api("/v1/auth/logout", "POST").catch(() => undefined);
+    await api("/auth/logout", "POST").catch(() => undefined);
     location.assign("/");
   };
   const switchTo = (uuid: string) =>
     // A full page load, so nothing of the last account stays on the page.
-    api("/v1/auth/switch", "POST", { account_uuid: uuid }).then(() => location.assign("/"), (error: Error) => toast({ type: "error", title: error.message }));
+    api("/auth/switch", "POST", { account_uuid: uuid }).then(() => location.assign("/"), (error: Error) => toast({ type: "error", title: error.message }));
   const line = (account: Account) => (account.org_name ? `${account.id} · ${account.org_name}` : account.id);
   const signedIn = [{ ...me.account, org_name: me.org?.name }, ...others];
 
@@ -194,7 +194,7 @@ function Routes({ me, path }: { me: Me; path: string }) {
 
 function App() {
   const path = usePath();
-  const me = useLoad<Me>("/v1/me");
+  const me = useLoad<Me>("/me");
   // Links inside the site change the page without loading the site again.
   useEffect(() => {
     const follow = (event: MouseEvent) => {

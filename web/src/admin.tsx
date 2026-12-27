@@ -51,15 +51,15 @@ const Acts = ({ of, start }: { of: Doing[]; start: (doing: Doing) => void }) => 
 
 // What can be done to a seller and to a payout, the same from the first page and from their lists.
 const sellerDecisions = (s: any): Doing[] => [
-  ...(["requested", "declined"].includes(s.status) ? [{ label: "Approve", title: `Approve ${s.name}`, path: `/v1/admin/sellers/${s.app_id}/approve`, description: "It can take real money once an author accepts the seller agreement." }] : []),
-  ...(s.status === "requested" ? [{ label: "Decline", title: `Decline ${s.name}`, path: `/v1/admin/sellers/${s.app_id}/decline`, description: "Every author is told, with this reason.", danger: true }] : []),
+  ...(["requested", "declined"].includes(s.status) ? [{ label: "Approve", title: `Approve ${s.name}`, path: `/admin/sellers/${s.app_id}/approve`, description: "It can take real money once an author accepts the seller agreement." }] : []),
+  ...(s.status === "requested" ? [{ label: "Decline", title: `Decline ${s.name}`, path: `/admin/sellers/${s.app_id}/decline`, description: "Every author is told, with this reason.", danger: true }] : []),
 ];
 const sellerPowers = (s: any): Doing[] => [
-  ...(s.status === "approved" ? [{ label: "Pause", title: `Pause ${s.name}`, path: `/v1/admin/sellers/${s.app_id}/pause`, description: "No new checkouts. Its sales, refunds and earnings stay visible to it.", danger: true }] : []),
-  ...(s.status === "paused" ? [{ label: "Resume", title: `Resume ${s.name}`, path: `/v1/admin/sellers/${s.app_id}/resume` }] : []),
+  ...(s.status === "approved" ? [{ label: "Pause", title: `Pause ${s.name}`, path: `/admin/sellers/${s.app_id}/pause`, description: "No new checkouts. Its sales, refunds and earnings stay visible to it.", danger: true }] : []),
+  ...(s.status === "paused" ? [{ label: "Resume", title: `Resume ${s.name}`, path: `/admin/sellers/${s.app_id}/resume` }] : []),
   s.payouts_frozen
-    ? { label: "Unfreeze Payouts", title: `Unfreeze payouts to ${s.name}`, path: `/v1/admin/sellers/${s.app_id}/unfreeze-payouts` }
-    : { label: "Freeze Payouts", title: `Freeze payouts to ${s.name}`, path: `/v1/admin/sellers/${s.app_id}/freeze-payouts`, danger: true },
+    ? { label: "Unfreeze Payouts", title: `Unfreeze payouts to ${s.name}`, path: `/admin/sellers/${s.app_id}/unfreeze-payouts` }
+    : { label: "Freeze Payouts", title: `Freeze payouts to ${s.name}`, path: `/admin/sellers/${s.app_id}/freeze-payouts`, danger: true },
 ];
 const toSend = (p: any) => (p.paid_minor != null ? paidIn(p.paid_minor, p.currency) : usd(p.cents - p.cost_cents));
 /** Where the money goes, as it has to be typed into the bank. */
@@ -72,11 +72,11 @@ const payTo = ({ details: d }: any): [string, ReactNode][] => [
   [d?.tax?.pan ? "PAN" : "Tax ID", d?.tax?.pan ?? d?.tax?.tax_id],
 ];
 const payoutDecisions = (p: any): Doing[] => [
-  ...(p.status === "requested" ? [{ label: "Approve", title: `Approve ${toSend(p)} to ${p.details?.legal_name ?? p.app_id}`, path: `/v1/admin/payouts/${p.id}/approve` }] : []),
+  ...(p.status === "requested" ? [{ label: "Approve", title: `Approve ${toSend(p)} to ${p.details?.legal_name ?? p.app_id}`, path: `/admin/payouts/${p.id}/approve` }] : []),
   ...(["requested", "approved"].includes(p.status) ? [
-    { label: "Mark Paid", title: `Mark paid: ${toSend(p)} to ${p.details?.legal_name ?? p.app_id}`, path: `/v1/admin/payouts/${p.id}/pay`, description: "Send it by hand from the bank first. The seller is told.", reference: true,
+    { label: "Mark Paid", title: `Mark paid: ${toSend(p)} to ${p.details?.legal_name ?? p.app_id}`, path: `/admin/payouts/${p.id}/pay`, description: "Send it by hand from the bank first. The seller is told.", reference: true,
       facts: [["By", p.method === "wire" ? "Wire, in US dollars" : "Bank transfer, in rupees"], ["Cost, already taken out", p.cost_cents ? `${usd(p.cost_cents)}: a $25 wire and its $15 certificate` : "Nothing"], ...payTo(p)] as [string, ReactNode][] },
-    { label: "Decline", title: `Decline ${toSend(p)} to ${p.details?.legal_name ?? p.app_id}`, path: `/v1/admin/payouts/${p.id}/decline`, description: "The earnings go back to available. The seller is told why.", danger: true },
+    { label: "Decline", title: `Decline ${toSend(p)} to ${p.details?.legal_name ?? p.app_id}`, path: `/admin/payouts/${p.id}/decline`, description: "The earnings go back to available. The seller is told why.", danger: true },
   ] : []),
 ];
 
@@ -106,7 +106,7 @@ export function Admin({ tab }: { tab: string }) {
 }
 
 function Overview({ start }: { start: Start }) {
-  const load = useLoad<any>("/v1/admin/overview");
+  const load = useLoad<any>("/admin/overview");
   return (
     <Page title="Admin">
       <Loaded load={load} lines={8}>
@@ -147,8 +147,8 @@ function Overview({ start }: { start: Start }) {
 /** What waits for Team of Silicons, each with its answer beside it. */
 function Decisions({ totals: t, checks, start, reload }: { totals: any; checks: any[]; start: Start; reload: () => void }) {
   // shortcut: a payout older than the newest 300 is not found here; ask the server for the waiting ones when there are that many.
-  const sellers = useLoad<{ items: any[] }>(t.sellers_waiting ? "/v1/admin/list/sellers?limit=300" : null);
-  const payouts = useLoad<{ items: any[] }>(t.payouts_waiting ? "/v1/admin/list/payouts?limit=300" : null);
+  const sellers = useLoad<{ items: any[] }>(t.sellers_waiting ? "/admin/list/sellers?limit=300" : null);
+  const payouts = useLoad<{ items: any[] }>(t.payouts_waiting ? "/admin/list/payouts?limit=300" : null);
   const loading = (load: typeof sellers) => load.loading && !load.data;
   const error = sellers.error ?? payouts.error;
   const asking = sellers.data?.items.filter(s => s.status === "requested") ?? [];
@@ -190,7 +190,7 @@ const checkedDay = (check: any) => (check.whole_day ? dayOf(check.day) : `${dayO
 function DailyCheck({ checks, reload }: { checks: any[]; reload: () => void }) {
   const { act, busy, error } = useAct();
   const books: any = checks.at(-1)?.report.books;
-  const now = <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => api("/v1/admin/reconcile", "POST").then(reload), "Checked")}>Check Now</Button>;
+  const now = <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => api("/admin/reconcile", "POST").then(reload), "Checked")}>Check Now</Button>;
   return (
     <Section title="Daily Check" see={checks.some(check => check.report.problems.length > 5) ? "/admin/reconciliations" : undefined}
       description="When a day is over (UTC), each payment captured at Razorpay is checked against our top-ups, and our books against themselves. Check Now looks only at today so far.">
@@ -222,7 +222,7 @@ const historyColumns: Column<any>[] = [
 /** What a transaction really costs and what we take, for every way money comes in and every kind of buyer. */
 function Economics() {
   const mode = useMode();
-  const load = useLoad<any>(`/v1/admin/economics?mode=${mode}`);
+  const load = useLoad<any>(`/admin/economics?mode=${mode}`);
   const rupees = (paise: number | null) => (paise == null ? "" : paidIn(paise, "INR"));
   return (
     <Page wide title="Unit Economics">
@@ -296,7 +296,7 @@ function Economics() {
 function List({ what, start }: { what: string; start: Start }) {
   const mode = useMode();
   // shortcut: live and test share these 300; ask the server for one mode when test ones crowd out the live ones.
-  const load = useLoad<{ items: any[] }>(`/v1/admin/list/${what}?limit=300`);
+  const load = useLoad<{ items: any[] }>(`/admin/list/${what}?limit=300`);
   const acts = (...of: Doing[]) => <span className="row tight end"><Acts of={of} start={doing => start(doing, load.reload)} /></span>;
   const columns: Record<string, Column<any>[]> = {
     sellers: [
@@ -332,7 +332,7 @@ function List({ what, start }: { what: string; start: Start }) {
       { key: "cents", label: "Paid", numeric: true, render: p => <span>{usd(p.cents)}{p.refunded_cents ? <div className="muted">{usd(p.refunded_cents)} refunded</div> : null}</span> },
       { key: "fee_cents", label: "Fee", numeric: true, render: p => <span>{usd(p.fee_cents - p.fee_refunded_cents)}<div className="muted">{percent(p.fee_bps)}</div></span> },
       { key: "kind", label: "Kind", render: p => words(p.kind) },
-      { key: "actions", label: "", render: p => (p.refunded_cents < p.cents ? acts({ label: "Reverse", title: `Reverse ${p.description} for ${p.buyer_id}, ${usd(p.cents - p.refunded_cents)}`, path: `/v1/admin/payments/${p.id}/reverse`, description: "The buyer gets it back, it comes out of the seller's earnings, and the seller gets its fee back.", amount: "Amount to reverse", danger: true }) : null) },
+      { key: "actions", label: "", render: p => (p.refunded_cents < p.cents ? acts({ label: "Reverse", title: `Reverse ${p.description} for ${p.buyer_id}, ${usd(p.cents - p.refunded_cents)}`, path: `/admin/payments/${p.id}/reverse`, description: "The buyer gets it back, it comes out of the seller's earnings, and the seller gets its fee back.", amount: "Amount to reverse", danger: true }) : null) },
     ],
     subscriptions: [
       { key: "created_at", label: "Since", render: s => day(s.created_at) },
@@ -340,7 +340,7 @@ function List({ what, start }: { what: string; start: Start }) {
       { key: "subscriber_id", label: "Subscriber", render: s => <Who id={s.subscriber_id} /> },
       { key: "cents", label: "Price", render: s => `${usd(s.cents)} every ${s.period}` },
       { key: "status", label: "Status", render: s => <span className="row tight"><Status value={s.status} />{s.cancel_at_period_end ? <span className="muted">ends {day(s.period_end)}</span> : null}</span> },
-      { key: "actions", label: "", render: s => acts({ label: "Refund", title: `Refund ${s.name} for ${s.subscriber_id}`, path: `/v1/admin/subscriptions/${s.id}/refund`, description: "Refunds its latest payment and ends it now.", danger: true }) },
+      { key: "actions", label: "", render: s => acts({ label: "Refund", title: `Refund ${s.name} for ${s.subscriber_id}`, path: `/admin/subscriptions/${s.id}/refund`, description: "Refunds its latest payment and ends it now.", danger: true }) },
     ],
     refunds: [
       { key: "created_at", label: "When", render: r => time(r.created_at) },
@@ -366,9 +366,9 @@ function List({ what, start }: { what: string; start: Start }) {
       { key: "status", label: "Status", render: b => (b.frozen ? <Status value="frozen" /> : null) },
       { key: "actions", label: "", render: b => acts(
         b.frozen
-          ? { label: "Unfreeze", title: `Unfreeze the balance of ${b.owner}`, path: `/v1/admin/balances/${b.id}/unfreeze` }
-          : { label: "Freeze", title: `Freeze the balance of ${b.owner}`, path: `/v1/admin/balances/${b.id}/freeze`, description: "Nothing can be spent from it until it is unfrozen. Nothing is lost.", danger: true },
-        ...(b.mode === "live" && b.cents > 0 ? [{ label: "Refund Unused", title: `Refund unused balance of ${b.owner}`, path: `/v1/admin/balances/${b.id}/refund-unused`, description: "Sent back to the payment method it was added with, newest top-up first. Razorpay keeps what it charged.", amount: "Amount to send back", danger: true }] : []),
+          ? { label: "Unfreeze", title: `Unfreeze the balance of ${b.owner}`, path: `/admin/balances/${b.id}/unfreeze` }
+          : { label: "Freeze", title: `Freeze the balance of ${b.owner}`, path: `/admin/balances/${b.id}/freeze`, description: "Nothing can be spent from it until it is unfrozen. Nothing is lost.", danger: true },
+        ...(b.mode === "live" && b.cents > 0 ? [{ label: "Refund Unused", title: `Refund unused balance of ${b.owner}`, path: `/admin/balances/${b.id}/refund-unused`, description: "Sent back to the payment method it was added with, newest top-up first. Razorpay keeps what it charged.", amount: "Amount to send back", danger: true }] : []),
       ) },
     ],
     budgets: [
@@ -378,8 +378,8 @@ function List({ what, start }: { what: string; start: Start }) {
       { key: "held_cents", label: "Set aside", numeric: true, render: b => usd(b.held_cents) },
       { key: "status", label: "Status", render: b => <span className="row tight"><Status value={b.status} />{b.frozen ? <Status value="frozen" /> : null}</span> },
       { key: "actions", label: "", render: b => acts(b.frozen
-        ? { label: "Unfreeze", title: `Unfreeze the budget of ${b.holder_id}`, path: `/v1/admin/budgets/${b.id}/unfreeze` }
-        : { label: "Freeze", title: `Freeze the budget of ${b.holder_id}`, path: `/v1/admin/budgets/${b.id}/freeze`, danger: true }) },
+        ? { label: "Unfreeze", title: `Unfreeze the budget of ${b.holder_id}`, path: `/admin/budgets/${b.id}/unfreeze` }
+        : { label: "Freeze", title: `Freeze the budget of ${b.holder_id}`, path: `/admin/budgets/${b.id}/freeze`, danger: true }) },
     ],
     history: historyColumns,
     "admin-actions": historyColumns,

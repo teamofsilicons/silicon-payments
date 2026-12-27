@@ -38,9 +38,9 @@ class Hooks(http.server.BaseHTTPRequestHandler):
 
 def session(who):
     account = json.loads(SAVED.read_text())[who]
-    slt = _site(account, "POST", "/v1/me/short-lived-tokens", {"app_id": "silicon-payments"})
+    slt = _site(account, "POST", "/me/short-lived-tokens", {"app_id": "silicon-payments"})
     from lab import http
-    return http("POST", f"{API}/v1/auth/slt", {"slt": slt.get("slt") or slt.get("token")})[1]["session_token"]
+    return http("POST", f"{API}/auth/slt", {"slt": slt.get("slt") or slt.get("token")})[1]["session_token"]
 
 
 def main():
@@ -54,11 +54,11 @@ def main():
     owner = carbon("asha")
     directory(authors={APP: [member(owner, "owner")], APP2: [member(owner, "owner")]})
     me, seller, studio = Pay(owner), Pay(app=APP), Pay(app=APP2)
-    seller.put(f"/v1/apps/{APP}/webhook", {"url": "http://localhost:8863/hooks", "mode": M, "rotate": True})
-    seller.post(f"/v1/apps/{APP}/seller/request", {"sells": "Writing plans and credits for Carbons and their Silicons"}, expect=None)
+    seller.put(f"/apps/{APP}/webhook", {"url": "http://localhost:8863/hooks", "mode": M, "rotate": True})
+    seller.post(f"/apps/{APP}/seller/request", {"sells": "Writing plans and credits for Carbons and their Silicons"}, expect=None)
 
     def product(s, app, name, dollars, **more):
-        return s.post(f"/v1/apps/{app}/products", {"name": name, "cents": round(dollars * 100), "mode": M, **more})["product"]
+        return s.post(f"/apps/{app}/products", {"name": name, "cents": round(dollars * 100), "mode": M, **more})["product"]
 
     plans = [product(seller, APP, "Pro plan", 12, kind="subscription", period="month", description="Unlimited documents for one writer"),
              product(seller, APP, "Team plan", 49, kind="subscription", period="month", description="Shared workspace for up to ten"),
@@ -71,19 +71,19 @@ def main():
         for n in range(count):
             account = carbon(f"{country.lower()}buyer{n}")
             pay = Pay(account)
-            top = pay.post("/v1/topups", {"cents": rng.choice([5000, 10000, 20000, 40000]), "country": country, "mode": M})
-            pay.post(f"/v1/topups/{top['topup']['id']}/confirm", {})
+            top = pay.post("/topups", {"cents": rng.choice([5000, 10000, 20000, 40000]), "country": country, "mode": M})
+            pay.post(f"/topups/{top['topup']['id']}/confirm", {})
             buyers.append({"account": account, "pay": pay, "country": country, "subscribed": False, "silicon": None})
     # Every third buyer lets a Silicon spend for them.
     for buyer in buyers[::3]:
         bot = silicon(buyer["account"], "agent")
-        buyer["pay"].put(f"/v1/budgets/{bot['id']}", {"cents": 15000, "kind": "shared", "cadence": "monthly", "mode": M})
+        buyer["pay"].put(f"/budgets/{bot['id']}", {"cents": 15000, "kind": "shared", "cadence": "monthly", "mode": M})
         buyer["silicon"] = Pay(bot)
 
     def buy(buyer, item, app=APP, s=None, as_silicon=False):
-        c = (s or seller).post(f"/v1/apps/{app}/checkouts", {"product_id": item["id"], "mode": M, "metadata": {"campaign": rng.choice(["launch", "newsletter", "organic"])}})["checkout"]
+        c = (s or seller).post(f"/apps/{app}/checkouts", {"product_id": item["id"], "mode": M, "metadata": {"campaign": rng.choice(["launch", "newsletter", "organic"])}})["checkout"]
         payer = buyer["silicon"] if as_silicon and buyer["silicon"] else buyer["pay"]
-        return payer.post(f"/v1/checkouts/{c['id']}/pay", {}, expect=None)
+        return payer.post(f"/checkouts/{c['id']}/pay", {}, expect=None)
 
     sold = []
     for today in range(DAYS):
@@ -93,7 +93,7 @@ def main():
             roll = rng.random()
             if roll < 0.12:
                 # A checkout that is opened and never paid.
-                seller.post(f"/v1/apps/{APP}/checkouts", {"product_id": rng.choice(packs)["id"], "mode": M})
+                seller.post(f"/apps/{APP}/checkouts", {"product_id": rng.choice(packs)["id"], "mode": M})
             elif roll < 0.35 and not buyer["subscribed"]:
                 done = buy(buyer, rng.choice(plans), as_silicon=rng.random() < 0.4)
                 buyer["subscribed"] = bool(done.get("paid"))
@@ -108,31 +108,31 @@ def main():
             body = {"reason": rng.choice(["Bought twice by mistake", "Asked within a day", "Credits never used"])}
             if rng.random() < 0.5:
                 body["cents"] = payment["cents"] // 2
-            seller.post(f"/v1/apps/{APP}/payments/{payment['id']}/refund", body, expect=None)
+            seller.post(f"/apps/{APP}/payments/{payment['id']}/refund", body, expect=None)
         if today == 30:
             # One subscriber leaves.
             for buyer in buyers:
-                subs = buyer["pay"].get(f"/v1/subscriptions?mode={M}")["items"]
+                subs = buyer["pay"].get(f"/subscriptions?mode={M}")["items"]
                 if subs:
-                    buyer["pay"].post(f"/v1/subscriptions/{subs[0]['id']}/cancel", {})
+                    buyer["pay"].post(f"/subscriptions/{subs[0]['id']}/cancel", {})
                     break
 
     # The owner's own side: a balance, two Silicons with budgets, a subscription, and requests waiting for an answer.
-    top = me.post("/v1/topups", {"cents": 50000, "country": "IN", "mode": M})
-    me.post(f"/v1/topups/{top['topup']['id']}/confirm", {})
+    top = me.post("/topups", {"cents": 50000, "country": "IN", "mode": M})
+    me.post(f"/topups/{top['topup']['id']}/confirm", {})
     nova, orion, lyra = silicon(owner, "nova"), silicon(owner, "orion"), silicon(owner, "lyra")
-    me.put(f"/v1/budgets/{nova['id']}", {"cents": 6000, "kind": "shared", "cadence": "monthly", "approval_above_cents": 2500, "mode": M})
-    me.put(f"/v1/budgets/{orion['id']}", {"cents": 3000, "kind": "set_aside", "cadence": "once", "max_payment_cents": 2000, "mode": M})
+    me.put(f"/budgets/{nova['id']}", {"cents": 6000, "kind": "shared", "cadence": "monthly", "approval_above_cents": 2500, "mode": M})
+    me.put(f"/budgets/{orion['id']}", {"cents": 3000, "kind": "set_aside", "cadence": "once", "max_payment_cents": 2000, "mode": M})
     n, o, ly = Pay(nova), Pay(orion), Pay(lyra)
-    pay = lambda who, item: who.post(f"/v1/checkouts/{seller.post(f'/v1/apps/{APP}/checkouts', {'product_id': item['id'], 'mode': M})['checkout']['id']}/pay", {}, expect=None)
+    pay = lambda who, item: who.post(f"/checkouts/{seller.post(f'/apps/{APP}/checkouts', {'product_id': item['id'], 'mode': M})['checkout']['id']}/pay", {}, expect=None)
     pay(n, plans[0])
     pay(o, packs[0])
     pay(me, plans[2])
     pay(n, plans[1])  # above nova's approval limit: becomes a request
-    ly.post("/v1/requests", {"kind": "money", "cents": 2000, "note": "To try the writing credits on the launch post", "mode": M})
-    asked = seller.post(f"/v1/apps/{APP}/checkouts", {"product_id": packs[1]["id"], "mode": M})["checkout"]
-    ly.post("/v1/requests", {"kind": "payment", "checkout_id": asked["id"], "note": "10,000 credits for the docs rewrite"})
-    seller.post(f"/v1/apps/{APP}/webhook/test?mode={M}")
+    ly.post("/requests", {"kind": "money", "cents": 2000, "note": "To try the writing credits on the launch post", "mode": M})
+    asked = seller.post(f"/apps/{APP}/checkouts", {"product_id": packs[1]["id"], "mode": M})["checkout"]
+    ly.post("/requests", {"kind": "payment", "checkout_id": asked["id"], "note": "10,000 credits for the docs rewrite"})
+    seller.post(f"/apps/{APP}/webhook/test?mode={M}")
     advance(0)
 
     keep = lambda a: {k: a[k] for k in ("kind", "ip", "id", "uuid", "cookies", "email") if k in a}

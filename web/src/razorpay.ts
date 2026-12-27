@@ -52,7 +52,7 @@ export async function finish(started: Started, contact?: string): Promise<Starte
   const id = started.topup.id;
   return new Promise<Started>((resolve, reject) => {
     const unsure = () => reject(new Error(UNSURE));
-    const check = () => api<Started>(`/v1/topups/${id}/check`, "POST");
+    const check = () => api<Started>(`/topups/${id}/check`, "POST");
     const checkout = new window.Razorpay({
       key: r.key,
       order_id: r.order_id,
@@ -68,7 +68,7 @@ export async function finish(started: Started, contact?: string): Promise<Starte
       ...(r.customer_id ? { customer_id: r.customer_id } : {}),
       ...(r.recurring ? { recurring: "1" } : {}),
       handler: (paid: { razorpay_payment_id: string; razorpay_signature: string }) =>
-        api<Started>(`/v1/topups/${id}/confirm`, "POST", { razorpay_payment_id: paid.razorpay_payment_id, razorpay_signature: paid.razorpay_signature }).catch(check).then(done => (done.paid || done.failure ? resolve(done) : unsure()), unsure),
+        api<Started>(`/topups/${id}/confirm`, "POST", { razorpay_payment_id: paid.razorpay_payment_id, razorpay_signature: paid.razorpay_signature }).catch(check).then(done => (done.paid || done.failure ? resolve(done) : unsure()), unsure),
       modal: { ondismiss: () => check().then(done => (done.pending ? unsure() : resolve(done)), unsure), confirm_close: true },
     });
     checkout.open();

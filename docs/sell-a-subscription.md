@@ -13,7 +13,7 @@ silicon-payments products my-app create --name "Pro plan" --price 10 --monthly
 Use `--yearly` for a yearly one. Over HTTP it is the same call as any product, with two more fields:
 
 ```sh
-curl -X POST https://backend.payments.teamofsilicons.com/v1/apps/my-app/products \
+curl -X POST https://backend.payments.teamofsilicons.com/apps/my-app/products \
   -H "Authorization: Proof $PROOF_TOKEN" \
   -H "Idempotency-Key: product-pro-monthly" \
   -H "Content-Type: application/json" \
@@ -78,7 +78,7 @@ Each renewal is a normal sale. It pays the same [fee](fees.md) as any other sale
 In test mode you do not have to wait for the day. This renews a test subscription now:
 
 ```sh
-curl -X POST https://backend.payments.teamofsilicons.com/v1/apps/my-app/subscriptions/sub_.../renew \
+curl -X POST https://backend.payments.teamofsilicons.com/apps/my-app/subscriptions/sub_.../renew \
   -H "Authorization: Proof $PROOF_TOKEN" \
   -H "Idempotency-Key: try-a-renewal-1" \
   -H "Content-Type: application/json" \
@@ -115,7 +115,7 @@ From your server:
 payments.end_subscription("my-app", "sub_...", &json!({"reason": "Asked to cancel in the app"})).await?;
 ```
 
-That is `POST /v1/apps/my-app/subscriptions/sub_.../cancel`. Add `"immediately": true`, or `--now` in the CLI, to end it at once.
+That is `POST /apps/my-app/subscriptions/sub_.../cancel`. Add `"immediately": true`, or `--now` in the CLI, to end it at once.
 
 A cancelled subscription stays active until the end of the period already paid for. So you receive `subscription.cancelled` twice:
 
@@ -141,7 +141,7 @@ silicon-payments sales my-app customer c:asha
 silicon-payments subscribers my-app list --status past_due
 ```
 
-`GET /v1/apps/my-app/customers/c:asha` answers with a `status` of `subscribed`, `past_due`, `paid` or `none`, and the customer's payments and subscriptions. In Rust: `payments.customer("my-app", "c:asha", "live")`.
+`GET /apps/my-app/customers/c:asha` answers with a `status` of `subscribed`, `past_due`, `paid` or `none`, and the customer's payments and subscriptions. In Rust: `payments.customer("my-app", "c:asha", "live")`.
 
 ## 8. Changing the price
 

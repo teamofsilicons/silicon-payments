@@ -31,7 +31,7 @@ silicon-payments products my-app create --name "100 credits" --price 4
 The same over HTTP:
 
 ```sh
-curl -X POST https://backend.payments.teamofsilicons.com/v1/apps/my-app/products \
+curl -X POST https://backend.payments.teamofsilicons.com/apps/my-app/products \
   -H "Authorization: Bearer $SESSION_TOKEN" \
   -H "Idempotency-Key: product-100-credits" \
   -H "Content-Type: application/json" \
@@ -55,7 +55,7 @@ The proof token is an App verification proof from Silicon Accounts. Issue it wit
 The HTTP call:
 
 ```sh
-curl -X POST https://backend.payments.teamofsilicons.com/v1/apps/my-app/checkouts \
+curl -X POST https://backend.payments.teamofsilicons.com/apps/my-app/checkouts \
   -H "Authorization: Proof $PROOF_TOKEN" \
   -H "Idempotency-Key: order-1017" \
   -H "Content-Type: application/json" \
@@ -143,8 +143,8 @@ You can try both sides yourself in test mode. Add pretend money with `silicon-pa
 
 Two more things to try in test mode, both over HTTP:
 
-- A card that is declined: `POST /v1/topups` with `"test_card": "declined"`. The answer has `"paid": false` and the reason, and the checkout stays open.
-- Paying as one of your Silicons: `POST /v1/checkouts/chk_.../pay` with `{"as": "si:dog"}`. It uses that Silicon's test budget and limits, so you see what your app looks like to a Silicon.
+- A card that is declined: `POST /topups` with `"test_card": "declined"`. The answer has `"paid": false` and the reason, and the checkout stays open.
+- Paying as one of your Silicons: `POST /checkouts/chk_.../pay` with `{"as": "si:dog"}`. It uses that Silicon's test budget and limits, so you see what your app looks like to a Silicon.
 
 ## 5. Know when it is paid
 
@@ -201,7 +201,7 @@ if seen["checkout"]["status"] == "paid" {
 }
 ```
 
-That is `GET /v1/apps/my-app/checkouts/chk_...`. Use it when the buyer returns to your app before the webhook has arrived.
+That is `GET /apps/my-app/checkouts/chk_...`. Use it when the buyer returns to your app before the webhook has arrived.
 
 ## 6. Use idempotency keys
 

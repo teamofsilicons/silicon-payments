@@ -49,7 +49,7 @@ export function useQuote(dollars: number | null, countryCode: string) {
   const [asked, setAsked] = useState<string | null>(null);
   const amount = cents(dollars);
   useEffect(() => {
-    const wait = setTimeout(() => setAsked(amount && countryCode ? `/v1/quote?cents=${amount}&country=${countryCode}` : null), 250);
+    const wait = setTimeout(() => setAsked(amount && countryCode ? `/quote?cents=${amount}&country=${countryCode}` : null), 250);
     return () => clearTimeout(wait);
   }, [amount, countryCode]);
   return useLoad<any>(asked);
@@ -95,7 +95,7 @@ export function AddMoney() {
   const mode = useMode();
   const test = mode === "test";
   const preset = Number(useQuery().get("amount")) || 25;
-  const balance = useLoad<any>(`/v1/balance?mode=${mode}`);
+  const balance = useLoad<any>(`/balance?mode=${mode}`);
   const [dollars, setDollars] = useState<number | null>(preset);
   const [chosen, setChosen] = useState<string | null>(null);
   const [card, setCard] = useState("works");
@@ -117,7 +117,7 @@ export function AddMoney() {
     event.preventDefault();
     void act(async () => {
       setTried(entered);
-      const started = await api<Started & { failure?: string }>("/v1/topups", "POST", { cents: cents(dollars), country: where, mode, ...(test && card === "declined" ? { test_card: "declined" } : {}) });
+      const started = await api<Started & { failure?: string }>("/topups", "POST", { cents: cents(dollars), country: where, mode, ...(test && card === "declined" ? { test_card: "declined" } : {}) });
       const result: Started & { failure?: string } = await finish(started);
       if (!result.paid) throw new Error(result.failure ? `${result.failure} Nothing was added.${test ? " Choose the card that works to try again." : ""}` : unpaid);
       setDone(result);
@@ -175,7 +175,7 @@ const BANK_LIMIT = 1_500_000;
 
 /** The same amount every month: one switch, and what the bank needs to know once it is on. */
 function AutoTopUp({ country, suggested, onPaid }: { country: string; suggested: number | null; onPaid: (paid: Started) => void }) {
-  const auto = useLoad<any>("/v1/auto-topup");
+  const auto = useLoad<any>("/auto-topup");
   const [open, setOpen] = useState(false);
   const [dollars, setDollars] = useState<number | null>(null);
   const [phone, setPhone] = useState("");
@@ -195,10 +195,10 @@ function AutoTopUp({ country, suggested, onPaid }: { country: string; suggested:
   const save = (event: FormEvent) => {
     event.preventDefault();
     void act(async () => {
-      const saved = await api<any>("/v1/auto-topup", "PUT", { cents: cents(dollars), country: "IN" });
+      const saved = await api<any>("/auto-topup", "PUT", { cents: cents(dollars), country: "IN" });
       if (saved.auto_topup.status === "pending") {
         // The bank needs one approval. That first payment is the first top-up.
-        const done = await finish(await api<Started>("/v1/topups", "POST", { cents: cents(dollars), country: "IN", auto_topup: true, autopay: method, contact: phone }), phone);
+        const done = await finish(await api<Started>("/topups", "POST", { cents: cents(dollars), country: "IN", auto_topup: true, autopay: method, contact: phone }), phone);
         auto.reload();
         if (!done.paid) throw new Error("The approval was not finished, so auto top-up is not on yet. Nothing was taken.");
         return onPaid(done);
@@ -247,14 +247,14 @@ function AutoTopUp({ country, suggested, onPaid }: { country: string; suggested:
         )}
       </Loaded>
       <Ask open={stopping.open} onClose={stopping.close} title="Stop adding money every month?" description="What is in your balance stays there. Turning it on again needs a new approval from your bank." action="Stop" danger done="Auto top-up is off"
-        onSubmit={() => api("/v1/auto-topup", "DELETE").then(() => { setOpen(false); auto.reload(); })} />
+        onSubmit={() => api("/auto-topup", "DELETE").then(() => { setOpen(false); auto.reload(); })} />
     </Section>
   );
 }
 
 /** A top-up that was started in the CLI, finished here, because money needs a bank or a card. Paid, it is an invoice. */
 export function FinishTopUp({ id }: { id: string }) {
-  const start = useLoad<any>(`/v1/topups/${id}`);
+  const start = useLoad<any>(`/topups/${id}`);
   const { act, busy, error } = useAct();
   const [done, setDone] = useState(false);
   const paid = start.data?.paid;
@@ -307,7 +307,7 @@ type Holder = { id: string; name?: string | null; uuid?: string; src?: string | 
 
 export function Budgets({ me }: { me: Me }) {
   const mode = useMode();
-  const load = useLoad<any>(manages(me) ? `/v1/budgets?mode=${mode}` : null);
+  const load = useLoad<any>(manages(me) ? `/budgets?mode=${mode}` : null);
   const asked = useQuery().get("for");
   // Home links to one holder's form. Someone who is not in the list yet can still be given a budget by their id.
   const form = useForm<string>(asked);
@@ -317,7 +317,7 @@ export function Budgets({ me }: { me: Me }) {
   // An org's owner or admin spends the balance itself, so they are not offered a budget of their own.
   const holders: Holder[] = [...(load.data?.items ?? []), ...(load.data?.without_budget ?? [])]
     .map((b: any) => ({ id: b.holder_id, name: b.holder_name, uuid: b.holder, src: b.holder_pfp, budget: b.amount_cents == null ? undefined : b }));
-  const change = (b: any, what: string, said: string) => act(() => api(`/v1/budgets/${encodeURIComponent(b.holder_id)}/${what}`, "POST", { mode }).then(load.reload), said);
+  const change = (b: any, what: string, said: string) => act(() => api(`/budgets/${encodeURIComponent(b.holder_id)}/${what}`, "POST", { mode }).then(load.reload), said);
   const close = () => {
     form.close();
     if (asked) navigate("/budgets", true);
@@ -346,7 +346,7 @@ export function Budgets({ me }: { me: Me }) {
         )}
       </Loaded>
       <Ask open={removing.open} onClose={removing.close} title={`Remove ${removing.on?.holder_name || removing.on?.holder_id}’s budget?`} description={`They can no longer spend, and their subscriptions stop renewing.${removing.on?.held_cents ? ` ${usd(removing.on.held_cents)} returns to your balance.` : ""}`} action="Remove Budget" danger done="Budget removed"
-        onSubmit={() => api(`/v1/budgets/${encodeURIComponent(removing.on.holder_id)}/remove`, "POST", { mode }).then(load.reload)} />
+        onSubmit={() => api(`/budgets/${encodeURIComponent(removing.on.holder_id)}/remove`, "POST", { mode }).then(load.reload)} />
     </Page>
   );
 }
@@ -415,7 +415,7 @@ function BudgetForm({ holder: h, others, open, org, onClose, reload }: { holder:
   const [apps, setApps] = useState<string>((b?.scope_apps ?? []).join(", "));
   const listed = apps.split(",").map(a => a.trim()).filter(Boolean);
   const save = () =>
-    api(`/v1/budgets/${encodeURIComponent(id)}`, "PUT", {
+    api(`/budgets/${encodeURIComponent(id)}`, "PUT", {
       mode, cents: cents(dollars), kind, cadence, max_payment_cents: cents(max), approval_above_cents: cents(above),
       ...(org ? { scope, scope_apps: scope === "everywhere" ? [] : listed } : {}),
     }).then(reload);
@@ -469,7 +469,7 @@ function LimitsForm({ limits, open, onClose, reload }: { limits: any; open: bool
   const [passing, setPassing] = useState<boolean>(limits.allow_passing);
   return (
     <Ask open={open} onClose={onClose} title="Limits for everyone" description="A budget can have its own instead. They never limit you." action="Save" done="Limits saved" disabled={cents(max) === 0 || cents(above) === 0}
-      onSubmit={() => api("/v1/limits", "PATCH", { mode, max_payment_cents: cents(max), approval_above_cents: cents(above), allow_passing: passing }).then(reload)}>
+      onSubmit={() => api("/limits", "PATCH", { mode, max_payment_cents: cents(max), approval_above_cents: cents(above), allow_passing: passing }).then(reload)}>
       <div className="form limits">
         <Dollars label="Most per payment" value={max} onChange={setMax} quick={[]} description="Empty means no limit" error={noLimit(max)} />
         <Dollars label="Ask me above" value={above} onChange={setAbove} quick={[]} description="A bigger payment waits for your yes" error={noLimit(above)} />
@@ -485,9 +485,9 @@ const ANSWERS: Record<string, string> = { buy: "Bought for them", approve: "Appr
 
 export function Requests({ me }: { me: Me }) {
   const mode = useMode();
-  const load = useLoad<{ items: any[] }>(`/v1/requests?mode=${mode}&limit=200`);
+  const load = useLoad<{ items: any[] }>(`/requests?mode=${mode}&limit=200`);
   const answers = manages(me);
-  const budgets = useLoad<any>(answers ? `/v1/budgets?mode=${mode}` : null);
+  const budgets = useLoad<any>(answers ? `/budgets?mode=${mode}` : null);
   const reload = () => (load.reload(), budgets.reload());
   const holders = [...(budgets.data?.items ?? []), ...(budgets.data?.without_budget ?? [])];
   return (
@@ -536,7 +536,7 @@ function Asked({ r, holder, balance, reload }: { r: any; holder?: any; balance: 
   const name = holder?.holder_name || r.silicon_id;
   const buying = !!r.checkout_id;
   const gone = buying && r.checkout?.status !== "open"; // paid some other way meanwhile, or closed by the app
-  const send = (body: object) => api(`/v1/requests/${r.id}/answer`, "POST", body).then(() => { setAnswered(true); reload(); });
+  const send = (body: object) => api(`/requests/${r.id}/answer`, "POST", body).then(() => { setAnswered(true); reload(); });
   const has = holder?.amount_cents != null;
   const kept = has && holder.kind === "set_aside"; // such a budget stays set aside, so there is nothing to choose
   const off = has && (holder.frozen ? "frozen" : holder.status !== "active" ? holder.status : null);
@@ -600,7 +600,7 @@ const GRACE = 3 * 86_400;
 
 export function Subscriptions({ me }: { me: Me }) {
   const mode = useMode();
-  const load = useLoad<{ items: any[] }>(`/v1/subscriptions?mode=${mode}&limit=500`);
+  const load = useLoad<{ items: any[] }>(`/subscriptions?mode=${mode}&limit=500`);
   const ending = useForm<any>();
   // A near day is said both ways; a far one is only its date.
   const on = (at: number) => (at - Date.now() / 1000 < 10 * 86_400 ? `${until(at)}, ${day(at)}` : day(at));
@@ -637,7 +637,7 @@ export function Subscriptions({ me }: { me: Me }) {
         }}
       </Loaded>
       <Ask open={ending.open} onClose={ending.close} title={`Cancel ${ending.on?.name}?`} description={ending.on?.status === "past_due" ? "It ends now, and won’t renew." : `It stays active until ${day(ending.on?.period_end)}, which is already paid for. There is no refund, and it won’t renew.`} action="End Subscription" keep="Keep It" danger done="It will not renew"
-        onSubmit={() => api(`/v1/subscriptions/${ending.on.id}/cancel`, "POST").then(load.reload)} />
+        onSubmit={() => api(`/subscriptions/${ending.on.id}/cancel`, "POST").then(load.reload)} />
     </Page>
   );
 }
@@ -648,7 +648,7 @@ const SHORT = new Intl.DateTimeFormat("en", { day: "numeric", month: "short" });
 export function Payments({ me }: { me: Me }) {
   const mode = useMode();
   // shortcut: the newest 500, which is all the server gives at once; page through them once someone has more.
-  const load = useLoad<{ items: any[] }>(`/v1/payments?mode=${mode}&limit=500`);
+  const load = useLoad<{ items: any[] }>(`/payments?mode=${mode}&limit=500`);
   const mine = me.account.id;
   return (
     <Page title="Payments">
@@ -701,7 +701,7 @@ const Lines = ({ items, total }: { items: ([string, string, ReactNode?] | null)[
 const KINDS: Record<string, string> = { one_time: "One payment", subscription: "First payment of a subscription", renewal: "Renewal", org_fund: "From the org’s money in the app" };
 
 export function PaymentPage({ id }: { id: string }) {
-  const load = useLoad<any>(`/v1/payments/${id}`);
+  const load = useLoad<any>(`/payments/${id}`);
   return (
     <Page title="Receipt" parent={{ label: "Payments", href: "/payments" }} actions={load.data ? <Print /> : undefined}>
       <Loaded load={load} lines={8}>
@@ -736,7 +736,7 @@ export function History({ me }: { me: Me }) {
 function Entries({ mode, mine }: { mode: string; mine: string }) {
   const [items, setItems] = useState<any[]>([]);
   const [before, setBefore] = useState<number | null>(null);
-  const load = useLoad<{ items: any[] }>(`/v1/history?mode=${mode}&limit=50${before ? `&before=${before}` : ""}`);
+  const load = useLoad<{ items: any[] }>(`/history?mode=${mode}&limit=50${before ? `&before=${before}` : ""}`);
   useEffect(() => { if (load.data) setItems(had => [...had.filter(h => !load.data!.items.some(n => n.id === h.id)), ...load.data!.items]); }, [load.data]);
   if (!items.length && !load.data?.items.length) return <Loaded load={load} lines={8}>{() => <Activity items={[]} empty={{ title: "Nothing yet", description: "Everything that happens to the money shows here, and none of it is ever changed or deleted." }} />}</Loaded>;
   return (
@@ -765,14 +765,14 @@ export function Org({ me }: { me: Me }) {
   return <Admin name={me.org.name} />;
 }
 function Admin({ name }: { name: string }) {
-  const members = useLoad<{ items: any[] }>("/v1/org/members");
+  const members = useLoad<{ items: any[] }>("/org/members");
   return <Page title={name}><Spending members={members.data?.items ?? []} /><Members load={members} /><AppMoney /><Gstin /></Page>;
 }
 
 function Spending({ members }: { members: any[] }) {
   const mode = useMode();
   const [days, setDays] = useState("30");
-  const load = useLoad<any>(`/v1/org/spending?mode=${mode}&days=${days}`);
+  const load = useLoad<any>(`/org/spending?mode=${mode}&days=${days}`);
   const sum = (items: any[], what: "cents" | "payments") => items.reduce((all, item) => all + item[what], 0);
   const shares = (title: string, items: any[], row: (item: any) => { lead: ReactNode; name?: string }) => (
     <Section title={title}>
@@ -833,7 +833,7 @@ function Members({ load }: { load: ReturnType<typeof useLoad<{ items: any[] }>> 
 
 function AppMoney() {
   const mode = useMode();
-  const balance = useLoad<any>(`/v1/balance?mode=${mode}`);
+  const balance = useLoad<any>(`/balance?mode=${mode}`);
   const form = useForm<true>();
   const [app, setApp] = useState("");
   const [dollars, setDollars] = useState<number | null>(50);
@@ -846,13 +846,13 @@ function AppMoney() {
           <Rows>
             {b.app_funds.map((f: any) => (
               <Row key={f.app_id} icon={<LayoutGrid size={16} />} title={f.app_id} detail="Not used yet" amount={usd(f.cents)}
-                end={<Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => api(`/v1/org/app-funds/${encodeURIComponent(f.app_id)}/take-back`, "POST", { mode }).then(balance.reload), "Money is back in the balance")}>Take Back</Button>} />
+                end={<Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => api(`/org/app-funds/${encodeURIComponent(f.app_id)}/take-back`, "POST", { mode }).then(balance.reload), "Money is back in the balance")}>Take Back</Button>} />
             ))}
           </Rows>
         ) : <EmptyState icon={<LayoutGrid size={16} />} title="No app has money yet" description="What you give an app can only be spent there." />}
       </Loaded>
       <Ask open={form.open} onClose={form.close} title="Give an app money" description="It leaves the balance and waits with the app, which charges it for what your members use." action="Give Money" done="Money given" disabled={!app.trim() || !cents(dollars)}
-        onSubmit={() => api("/v1/org/app-funds", "POST", { app_id: app.trim(), cents: cents(dollars), mode }).then(balance.reload)}>
+        onSubmit={() => api("/org/app-funds", "POST", { app_id: app.trim(), cents: cents(dollars), mode }).then(balance.reload)}>
         <Input label="App id" value={app} onChange={e => setApp(e.target.value)} autoComplete="off" spellCheck={false} />
         <Dollars label="How much" value={dollars} onChange={setDollars} />
       </Ask>
@@ -862,7 +862,7 @@ function AppMoney() {
 
 function Gstin() {
   // Invoices are only for real money, so the number is kept with the live balance.
-  const balance = useLoad<any>("/v1/balance?mode=live");
+  const balance = useLoad<any>("/balance?mode=live");
   const form = useForm<true>();
   const [gstin, setGstin] = useState("");
   const saved = balance.data?.gstin;
@@ -872,7 +872,7 @@ function Gstin() {
         {() => <Rows><Row icon={<ReceiptText size={16} />} title="GSTIN" detail={saved ? <span className="mono">{saved}</span> : "Shows on the org’s invoices"} end={<Button size="sm" variant="secondary" onClick={() => { setGstin(saved ?? ""); form.show(true); }}>{saved ? "Change" : "Add"}</Button>} /></Rows>}
       </Loaded>
       <Ask open={form.open} onClose={form.close} title="GSTIN" description="It shows on the org’s invoices." action="Save" done="GSTIN saved" disabled={gstin.length !== 15}
-        onSubmit={() => api("/v1/org/gstin", "PUT", { gstin }).then(balance.reload)}>
+        onSubmit={() => api("/org/gstin", "PUT", { gstin }).then(balance.reload)}>
         <Input label="GSTIN" value={gstin} onChange={e => setGstin(e.target.value.trim().toUpperCase())} placeholder="29ABCDE1234F1Z5" autoComplete="off" spellCheck={false} description="15 letters and digits" />
       </Ask>
     </Section>

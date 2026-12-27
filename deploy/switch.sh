@@ -22,9 +22,9 @@ runuser -u postgres -- pg_dump -Fc payments > /var/lib/payments/before-real-mone
 aws s3 cp /var/lib/payments/before-real-money.dump s3://$BUCKET/backups/before-real-money.dump --region us-east-2 --only-show-errors
 q postgres "alter database payments rename to $OLD"
 python3 install.py --archive $W/release.tar.gz --sha256 $SHA --revision $REV --secret silicon-payments/production/runtime --bucket $BUCKET --environment production --admins "$ADMIN" 2>$W/err || { tail -2 $W/err | cut -c1-300; false; }
-curl -fs http://127.0.0.1:8860/v1/meta | python3 -c 'import sys,json; k=json.load(sys.stdin)["razorpay_key_id"]; assert k.startswith("rzp_live_"); print("server runs on", k[:9])'
+curl -fs http://127.0.0.1:8860/meta | python3 -c 'import sys,json; k=json.load(sys.stdin)["razorpay_key_id"]; assert k.startswith("rzp_live_"); print("server runs on", k[:9])'
 echo "new database: $(q payments "select (select count(*) from balances)||' balances, '||(select count(*) from topups)||' top-ups, '||(select count(*) from _sqlx_migrations where success)||' migrations'")"
 trap - EXIT; rm -rf $W; set +e  # it is up on real money and an empty database: from here nothing goes back by itself
-echo "webhook without a signature: $(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' http://127.0.0.1:8860/v1/razorpay/webhook)"
+echo "webhook without a signature: $(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' http://127.0.0.1:8860/razorpay/webhook)"
 readlink -f /opt/payments/current; sleep 6; systemctl is-active payments-api payments-caddy payments-backup.timer
 journalctl -u payments-api --since -1min --no-pager -o cat | sed -E 's/\x1b\[[0-9;]*m//g' | cut -c1-200 | tail -8

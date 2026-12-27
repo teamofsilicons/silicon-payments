@@ -29,7 +29,7 @@ export const Brand = () => (
 
 /** Always there with pretend money, so nobody takes it for real money. Live says so too, for as long as Razorpay runs on test keys. */
 export function MoneyBar({ test }: { test: boolean }) {
-  const early = useLoad<any>(test ? null : "/v1/meta").data?.razorpay_key_id?.startsWith("rzp_test_");
+  const early = useLoad<any>(test ? null : "/meta").data?.razorpay_key_id?.startsWith("rzp_test_");
   if (!test && !early) return null;
   return <div className="testBar" role="status"><FlaskConical size={14} aria-hidden="true" /> {test ? "Test mode. Pretend money: nothing reaches a bank." : "Not open for real money yet: no card is charged."}</div>;
 }
@@ -179,7 +179,7 @@ function person(id: string): Person | null | undefined {
     if (!asking.length) setTimeout(() => {
       const ids = asking;
       asking = [];
-      api<{ items: Person[] }>(`/v1/people?ids=${ids.map(encodeURIComponent).join(",")}`).then(({ items }) => {
+      api<{ items: Person[] }>(`/people?ids=${ids.map(encodeURIComponent).join(",")}`).then(({ items }) => {
         for (const id of ids) people.set(id, items.find(item => item.id === id) ?? null);
         watching.forEach(changed => changed());
       }, () => undefined);

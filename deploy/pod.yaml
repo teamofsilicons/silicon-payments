@@ -13,7 +13,7 @@ needs:
   valkey: false
   other: []
 env:
-  PAYMENTS_ENVIRONMENT: production. Always set it. It refuses to start without live Razorpay keys, and /v1/dev/* does not exist. staging in a practice copy, which refuses live keys
+  PAYMENTS_ENVIRONMENT: production. Always set it. It refuses to start without live Razorpay keys, and /dev/* does not exist. staging in a practice copy, which refuses live keys
   PAYMENTS_DELIVERY: live. local would only write notifications down and never send them
   PAYMENTS_ADMINS: Account uuids of the people who run Payments, with commas between them
   PAYMENTS_DB_CONNECTIONS: Most database connections of one copy. 5 when it is not set, 2 at least

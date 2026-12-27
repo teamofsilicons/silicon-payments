@@ -9,17 +9,17 @@ use axum::extract::{Path, Query};
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/v1/admin/overview", get(overview))
-        .route("/v1/admin/list/{what}", get(list))
-        .route("/v1/admin/economics", get(economics))
-        .route("/v1/admin/sellers/{app}/{action}", post(seller_action))
-        .route("/v1/admin/payments/{id}/reverse", post(reverse_payment))
-        .route("/v1/admin/subscriptions/{id}/refund", post(refund_subscription))
-        .route("/v1/admin/balances/{id}/refund-unused", post(refund_unused))
-        .route("/v1/admin/balances/{id}/{action}", post(balance_action))
-        .route("/v1/admin/budgets/{id}/{action}", post(budget_action))
-        .route("/v1/admin/payouts/{id}/{action}", post(payout_action))
-        .route("/v1/admin/reconcile", post(reconcile_now))
+        .route("/admin/overview", get(overview))
+        .route("/admin/list/{what}", get(list))
+        .route("/admin/economics", get(economics))
+        .route("/admin/sellers/{app}/{action}", post(seller_action))
+        .route("/admin/payments/{id}/reverse", post(reverse_payment))
+        .route("/admin/subscriptions/{id}/refund", post(refund_subscription))
+        .route("/admin/balances/{id}/refund-unused", post(refund_unused))
+        .route("/admin/balances/{id}/{action}", post(balance_action))
+        .route("/admin/budgets/{id}/{action}", post(budget_action))
+        .route("/admin/payouts/{id}/{action}", post(payout_action))
+        .route("/admin/reconcile", post(reconcile_now))
 }
 
 async fn admin(app: &App, h: &HeaderMap) -> Result<Actor> {

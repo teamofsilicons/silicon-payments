@@ -173,7 +173,7 @@ A renewal that cannot be paid is not returned as an error to anyone, because nob
 | `invalid_proof` | 403 | The `Authorization: Proof ...` value is not a valid app proof for Silicon Payments. | Issue an App verification proof with `receiving_app` `silicon-payments` and the scope `payments.sell`. Proofs expire, so issue a new one. |
 | `wrong_app` | 403 | The proof is from one app and the path names another. | Use the app id of the app that issued the proof. |
 | `not_an_author` | 403 | The signed-in account is not an author of the app. | Authors are managed in Silicon Apps. An app's own server can call with a proof instead. |
-| `not_your_demo` | 403 | The app id is another account's demo shop. | Use your own. The hint names it, and so does `GET /v1/apps`. |
+| `not_your_demo` | 403 | The app id is another account's demo shop. | Use your own. The hint names it, and so does `GET /apps`. |
 | `not_your_customer` | 403 | A demo shop's checkout named a `customer` who is not you, one of your Silicons or a member of your org. | Leave `customer` out to buy it yourself. |
 | `demo_only` | 403 | A demo shop was asked for something only a real app has: live mode, access, the agreement, payout details, a payout or a webhook URL. | Use `mode=test`, or do it for a real app. |
 | `app_not_found` | 404 | The app id is not an app or interface known to Silicon Accounts. | Check the app id. |
