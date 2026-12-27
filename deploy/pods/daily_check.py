@@ -1,4 +1,4 @@
-"""The checks of daily-check.sh. Two copies and the stand-in for Razorpay go through eight days, with their clocks moved together.
+"""The checks of daily-check.sh. Two copies and the stand-in for Razorpay go through two weeks, with their clocks moved together.
 A day is over at midnight UTC, 05:30 in India: 06:30 here is noon there, and 12:30 is 18:00."""
 import datetime
 import threading
@@ -52,16 +52,21 @@ def named(report):
     return [p.get("payment_id") for p in report["problems"]]
 
 
-def unknown_payment():
+def unknown_payment(status="captured"):
     """Razorpay takes money for something we know nothing about. Only the check can find it."""
     order = standin.post("/rzp/orders", {"amount": 9000, "currency": "INR", "receipt": uuid.uuid4().hex}).body
-    return standin.pay(order["id"], "captured")["id"]
+    return standin.pay(order["id"], status)["id"]
 
 
-def paid_but_nobody_told_us(cents):
+def paid_but_nobody_told_us(cents, status="captured"):
     started = one.post("/v1/topups", {"cents": cents, "country": "IN"}, token=rita.token)
     assert started.status == 200, started
-    return standin.pay(started.body["razorpay"]["order_id"], "captured")["id"]
+    return standin.pay(started.body["razorpay"]["order_id"], status)["id"]
+
+
+def captured(*payments):
+    for payment in payments:
+        standin.post("/control/payment", {"id": payment, "status": "captured"})
 
 
 def balance():
@@ -116,7 +121,7 @@ check("At 05:30 the nightly check finds the payment that nobody knows, and adds 
       done == 1 and len(night) == 1 and named(night[0]["report"]) == [lost] and night[0]["report"]["razorpay_captured"] == 2 and night[0]["report"]["fixed"] == 1 and balance() == 1500,
       f"{[c['report']['razorpay_captured'] for c in night]} payments, balance {balance()}")
 done = timed_work() + timed_work()
-check("Two copies, three passes: the day is checked once", done == 0 and len(whole(0)) == 1 and len(standin.log("reconcile")) == 1, f"{len(standin.log('reconcile'))} times")
+check("Two copies, three passes: the day is checked once", done == 0 and len(whole(0)) == 1 and len([e for e in standin.log("reconcile") if e["since"] == START]) == 1, f"{len(whole(0))} result")
 
 print("\n--- Pressed twice")
 at(1, "06:30")
@@ -180,9 +185,50 @@ listed = {(i["day"], i["created_at"]): i["whole_day"] for i in one.get("/v1/admi
 check("One made in the night counts: the day is not checked again", timed_work() == 0 and len(checks(6)) == 1)
 check("The list says for each whether it saw the whole day", listed[name(5), START + 5 * DAY + 45_000] is False and listed[name(6), START + 7 * DAY + 12] is True and set(map(type, listed.values())) == {bool}, f"{len(listed)} rows")
 
+print("\n--- Begun just before 05:30, and captured after the nightly check")
+
+
+def night_of(day):
+    """The check at 05:30 that is about this day: (new payments, those from the days before, what it named)."""
+    at(day + 1, "00:00:05")
+    assert timed_work() == 1, day
+    report = whole(day)[-1]["report"]
+    return report["razorpay_captured"], report["late"], named(report)
+
+
+night_of(7)
+at(8, "23:59:50")
+hour = unknown_payment("created"), paid_but_nobody_told_us(900, "created")
+day = unknown_payment("created"), paid_but_nobody_told_us(300, "failed")
+days = unknown_payment("created")
+first, before = night_of(8), balance()
+check("The night sees nothing yet: Razorpay has captured none of them", first == (0, 0, []) and before == 2200, first)
+at(9, "01:00:05")
+captured(*hour)
+at(9, "06:30")
+noon = check_now()
+second = night_of(9)
+check("Captured one hour after the check: the next night finds the payment nobody knows, and adds the money of the other", second == (2, 2, [hour[0]]) and balance() == 3100, f"{second}, balance {balance()}")
+check("Check Now had already shown them, as a part of the day, and that didn't use them up", noon["whole_day"] is False and noon["late"] == 2 and named(noon) == [hour[0]] and noon["fixed"] == 1)
+at(10, "00:00:30")
+captured(*day)
+third = night_of(10)
+check("Captured a day after the check: found by the night after that, and the ones from before are not counted again", third == (2, 2, [day[0]]) and balance() == 3400, f"{third}, balance {balance()}")
+fourth = night_of(11)
+check("No night counts any of them a second time", fourth == (0, 0, []) and balance() == 3400, fourth)
+again = check_now(day=name(10)), check_now(day=name(8))
+check("Asked again for a day, it says the same as before; the day on which they began doesn't count them too", [(r["razorpay_captured"], named(r)) for r in again] == [(2, [day[0]]), (0, [])])
+night_of(12)
+at(13, "23:00")
+captured(days)
+last = night_of(13)
+check("Captured almost five days after the check: still found, once", last == (1, 1, [days]) and night_of(14) == (0, 0, []), last)
+shown = [seen for seen in (overview()["last_whole_day"], overview()["last_reconciliation"], *one.get("/v1/admin/list/reconciliations", token=admin.token).body["items"], {"report": noon})]
+check("The list of counted payments stays in the database", not [s for s in shown if "counted" in s["report"]] and any(c["report"].get("counted") for c in checks(9)), f"{len(shown)} results")
+
 print("\n--- A day long ago")
 report, seen = check_now(day="2026-1-5"), overview()
-check("Asked for as 2026-1-5 it is saved as 2026-01-05, and the newest day stays the one that is shown", report["day"] == "2026-01-05" and report["whole_day"] is True and seen["last_whole_day"]["day"] == name(6), seen["last_whole_day"]["day"])
+check("Asked for as 2026-1-5 it is saved as 2026-01-05, and the newest day stays the one that is shown", report["day"] == "2026-01-05" and report["whole_day"] is True and seen["last_whole_day"]["day"] == name(14), seen["last_whole_day"]["day"])
 
 check_logs([one.name, two.name], allowed=("Our records do not match Razorpay's",))
 finish()

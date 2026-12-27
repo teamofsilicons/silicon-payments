@@ -78,6 +78,10 @@ pub async fn tick(app: &App) -> Result<Value> {
 /// check a day that still goes on, which says nothing about what is paid later that day. Rows from before `whole_day` was
 /// written down count when they were made on a later day.
 pub const WHOLE_DAY: &str = "COALESCE((r.report->>'whole_day')::boolean,to_char(to_timestamp(r.created_at) AT TIME ZONE 'UTC','YYYY-MM-DD')>r.day)";
+/// Rows `r` of `reconciliations` for the admin pages, without the ids of the payments each of them counted.
+pub fn checks_shown(rest: &str) -> String {
+    format!("SELECT to_jsonb(r) #- '{{report,counted}}' || jsonb_build_object('whole_day',{WHOLE_DAY}) FROM reconciliations r {rest}")
+}
 async fn checked(app: &App, day: &str) -> Result<bool> {
     let whole = format!("SELECT EXISTS(SELECT 1 FROM reconciliations r WHERE r.day=$1 AND {WHOLE_DAY})");
     Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(whole)).bind(day).fetch_one(&app.db).await?)
@@ -598,8 +602,13 @@ async fn deliver_outbox(app: &App) -> Result<u64> {
     Ok(sent)
 }
 
+/// Razorpay captures some payments only days after they began. It gives up after 3 days, and some of its guides say 5.
+const LATE_DAYS: i64 = 5;
 /// Checks that our records match Razorpay's for one day (UTC), and that the money adds up. A day that still goes on is
 /// checked up to now, and the report says so: `whole_day` is false.
+///
+/// Razorpay lists a payment under the day it began, and doesn't say when it was captured. So a check also looks at the days
+/// before, and takes from them each captured payment that no check of another day has `counted`.
 pub async fn reconcile(app: &App, day: &str) -> Result<Value> {
     let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| invalid("day must be YYYY-MM-DD."))?;
     // Always written the same way, also when somebody asks for 2026-1-5: days are compared as text.
@@ -608,14 +617,25 @@ pub async fn reconcile(app: &App, day: &str) -> Result<Value> {
     // Before Razorpay is asked anything. A check that begins just before midnight and ends after it has not seen the whole day.
     let began = now();
     let whole_day = began >= start + DAY;
-    let (theirs, refunds) = (app.rzp_between("payments", start, start + DAY - 1).await?, app.rzp_between("refunds", start, start + DAY - 1).await?);
+    let mut theirs = Vec::new();
+    for before in 0..=LATE_DAYS {
+        let from = start - before * DAY;
+        theirs.extend(app.rzp_between("payments", from, from + DAY - 1).await?);
+    }
+    let refunds = app.rzp_between("refunds", start, start + DAY - 1).await?;
+    // Only checks of a whole day count: what somebody saw at noon is still looked at in the night.
+    let elsewhere: std::collections::HashSet<String> =
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT jsonb_array_elements_text(r.report->'counted') FROM reconciliations r WHERE r.day<>$1 AND r.day>=$2 AND {WHOLE_DAY}")))
+            .bind(day).bind(money::day_of(start - LATE_DAYS * DAY)).fetch_all(&app.db).await?.into_iter().collect();
     let ours = sqlx::query("SELECT id,rzp_payment_id,rzp_order_id,cents,refunded_cents,paid_minor,currency,status FROM topups WHERE mode='live' AND rzp_order_id IS NOT NULL").fetch_all(&app.db).await?;
     let by_order: std::collections::HashMap<String, &sqlx::postgres::PgRow> = ours.iter().map(|t| (t.get::<String, _>("rzp_order_id"), t)).collect();
     let mut problems = Vec::new();
-    let (mut captured, mut matched, mut fixed) = (0, 0, 0);
+    let (mut counted, mut late, mut matched, mut fixed) = (Vec::new(), 0, 0, 0);
     // A payment that was sent back was captured first.
     for p in theirs.iter().filter(|p| p["status"] == "captured" || p["status"] == "refunded") {
-        captured += 1;
+        let Some(id) = p["id"].as_str().filter(|id| !elsewhere.contains(*id)) else { continue };
+        counted.push(id);
+        late += i64::from(p["created_at"].as_i64().is_some_and(|at| at < start));
         match p["order_id"].as_str().and_then(|o| by_order.get(o)) {
             None => problems.push(json!({"problem":"Razorpay has a payment we have no top-up for","payment_id":p["id"],"amount":p["amount"],"currency":p["currency"]})),
             Some(t) if t.get::<String, _>("status") != "paid" => {
@@ -679,10 +699,12 @@ pub async fn reconcile(app: &App, day: &str) -> Result<Value> {
     if n("balances_off_from_history") != 0 {
         problems.push(json!({"problem":"Some balances differ from their history","balances":n("balances_off_from_history")}));
     }
-    let report = json!({"day":day,"whole_day":whole_day,"began_at":began,"razorpay_captured":captured,"matched":matched,"fixed":fixed,"our_topups_that_day":day_paid.len(),"books":books,"problems":problems});
+    let mut report = json!({"day":day,"whole_day":whole_day,"began_at":began,"razorpay_captured":counted.len(),"late":late,"counted":counted,"matched":matched,"fixed":fixed,"our_topups_that_day":day_paid.len(),"books":books,"problems":problems});
     sqlx::query("INSERT INTO reconciliations(day,ok,report,created_at) VALUES($1,$2,$3,$4)").bind(day).bind(problems.is_empty()).bind(&report).bind(now()).execute(&app.db).await?;
     if !problems.is_empty() {
         tracing::error!(day, problems = problems.len(), "Our records do not match Razorpay's");
     }
+    // Only the next checks need them.
+    report.as_object_mut().map(|r| r.remove("counted"));
     Ok(json!({"ok":problems.is_empty(),"report":report}))
 }

@@ -201,7 +201,7 @@ function DailyCheck({ checks, reload }: { checks: any[]; reload: () => void }) {
           <Fragment key={check.id}>
             <Row icon={check.ok ? <Scale size={16} /> : <CircleAlert size={16} />} tone={!check.ok ? "danger" : check.whole_day ? "in" : ""}
               title={!check.ok ? unmatched(check.report.problems.length) : check.whole_day ? "Everything matches Razorpay" : "Nothing wrong so far"}
-              detail={`${checkedDay(check)} · ${count(check.report.matched, "payment")} matched, ${check.report.fixed} fixed`} end={i ? undefined : now} />
+              detail={`${checkedDay(check)} · ${count(check.report.matched, "payment")} matched, ${check.report.fixed} fixed${check.report.late ? `, ${check.report.late} from the days before` : ""}`} end={i ? undefined : now} />
             {check.report.problems.length ? <li><ul className="problems">{check.report.problems.slice(0, 5).map((problem: any, n: number) => <li key={n}>{said(problem)}</li>)}</ul></li> : null}
           </Fragment>
         ))}
