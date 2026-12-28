@@ -341,6 +341,8 @@ async fn serve() -> anyhow::Result<()> {
     let not_found = move || std::future::ready(Error::new(404, "not_found", "This API endpoint does not exist.").hint(docs));
     let router = Router::new()
         .route("/healthz", get(healthy))
+        // The same answer for people and tools. No counts: it is public.
+        .route("/health", get(healthy))
         .route("/readyz", get(ready))
         .route("/v1/meta", get(meta))
         .route("/v1/dev/clock", post(dev_clock))
