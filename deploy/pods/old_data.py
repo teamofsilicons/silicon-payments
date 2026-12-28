@@ -38,6 +38,11 @@ for table, names in columns.items():
 sql("SELECT setval(pg_get_serial_sequence('earnings','id'),1000),setval(pg_get_serial_sequence('deliveries','seq'),1000),setval(pg_get_serial_sequence('outbox','id'),1000),setval(pg_get_serial_sequence('history','id'),1000),setval(pg_get_serial_sequence('reconciliations','id'),1000)", "old")
 
 
+# The answer rita got, as if her browser had asked: a browser's were kept under its sign-in.
+SIGN_IN = hashlib.sha256(rita.token.encode()).hexdigest()
+sql(f"INSERT INTO operations SELECT '{SIGN_IN}',key,request,status,response,created_at FROM operations WHERE key='practice-topup'", "old")
+
+
 def everything():
     """Every row of every old table, in its old columns."""
     return {table: sorted(admin("old", f'psql -qX -c "COPY (SELECT {names} FROM {table}) TO STDOUT"').splitlines()) for table, names in columns.items()}
@@ -52,12 +57,16 @@ before = everything()
 check("It has rows in every table", len(before) == 26 and all(before.values()), f"{len(before)} tables, {sum(map(len, before.values()))} rows, empty: {[t for t, r in before.items() if not r]}")
 OLD = "DATABASE=old; DATABASE_URL=$(address postgres rds.pem); "
 changes = [json.loads(subprocess.run(["bash", "-c", f'. "{HERE}/stack.sh"; {OLD} migrate 2>&1'], check=True, capture_output=True, text=True).stdout.splitlines()[-1])["changes"] for _ in "ab"]
-check("migrate makes the three changes it misses, and the second time none", changes == [3, 0], changes)
+check("migrate makes the four changes it misses, and the second time none", changes == [4, 0], changes)
 after = everything()
 # `revoked` is the last column a session had then. Every sign-in ends once (0007), and that is the only thing that changes.
 ended = sorted(row.rsplit("\t", 1)[0] + "\tt" for row in before["sessions"])
 check("Every sign-in has ended, and nothing else of it changed", after["sessions"] == ended != before["sessions"], f"{len(ended)} sign-ins")
-check("Every other old row is the same, to the last character, and none came or went", {**after, "sessions": 0} == {**before, "sessions": 0}, [t for t in before if t != "sessions" and before[t] != after[t]] or f"{sum(map(len, after.values()))} rows")
+# Her browser's saved answer is copied to her account (0008), and that is the only row that comes.
+copied = sorted([*before["operations"], *(f"account:{rita.uuid}\t" + row.split("\t", 1)[1] for row in before["operations"] if row.startswith(SIGN_IN))])
+check("A browser's saved answers now belong to the account too", after["operations"] == copied and len(copied) == len(before["operations"]) + 1, f"{len(before['operations'])} answers, then {len(after['operations'])}")
+same = {t: rows for t, rows in after.items() if t not in ("sessions", "operations")}
+check("Every other old row is the same, to the last character, and none came or went", all(before[t] == rows for t, rows in same.items()) and len(same) == len(before) - 2, [t for t in same if before[t] != after[t]] or f"{sum(map(len, same.values()))} rows")
 check("It now has the same tables, columns, indexes and rules as a new one", shape("old") == shape("payments"), f"{len(shape('old'))} lines")
 check("Every session belongs to Team of Silicons' own Accounts, where all of them were made", sql("SELECT string_agg(DISTINCT accounts,',') FROM sessions", "old") == "https://backend.accounts.teamofsilicons.com")
 
@@ -84,8 +93,8 @@ answers = [three.get("/v1/balance", token=u.token) for u in (rita, old)]
 check("Old sign-ins can still be opened: one that is still good, and one that has to be refreshed first", [a.status for a in answers] == [200, 200], [a.status for a in answers])
 listed = three.get("/v1/admin/list/payouts", token=three.sign_in("admin").token).body["items"][0]
 check("The bank details of the seller and of the old payout can be read", three.get("/v1/apps/shop/payout-details", proof="shop").body["details"]["legal_name"] == "Shop LLP" and listed["details"] == DETAILS)
-same = three.post("/v1/topups", TOPUP, token=rita.token, key="practice-topup")
-check("An answer saved for an Idempotency-Key is given again", same.headers.get("idempotent-replayed") == "true" and same.body == SAVED["topup"].body, same.status)
+same = three.post("/v1/topups", TOPUP, token=three.sign_in("rita").token, key="practice-topup")
+check("An answer saved for an Idempotency-Key is given again, also after signing in again", same.headers.get("idempotent-replayed") == "true" and same.body == SAVED["topup"].body, same.status)
 standin.reset()
 assert three.post("/v1/dev/tick", timeout=90).status == 200
 hooks = standin.log("webhook")

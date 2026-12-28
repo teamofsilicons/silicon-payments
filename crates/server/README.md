@@ -12,7 +12,7 @@ A request goes through `src/main.rs`, which holds the settings, the routes and t
 
 1. `auth::cross_origin` lets the pages of the site, and no other address, read the answers with the sign-in cookie (CORS). It leaves out what no page calls, like Razorpay's webhook.
 2. `auth::protect` refuses a browser change that does not come from the site's own address, and adds the security headers.
-3. `idempotent` makes changes safe to repeat. Every change under `/v1/` needs an `Idempotency-Key` header. The first answer is saved in `operations`, and the same key gets the same answer again. Sign-in, the local test routes and Razorpay's webhook are left out.
+3. `idempotent` makes changes safe to repeat. Every change under `/v1/` needs an `Idempotency-Key` header. It first checks who is calling, and hands that account on to the route, so Silicon Accounts is asked once. The first answer is saved in `operations` for that account or app, and the same key from the same one gets the same answer again, also after signing in again. Sign-in, the local test routes and Razorpay's webhook are left out.
 
 Then one of four files answers:
 

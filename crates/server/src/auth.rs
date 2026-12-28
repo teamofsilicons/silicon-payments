@@ -91,10 +91,6 @@ fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 fn session_token(headers: &HeaderMap) -> Option<String> {
     header(headers, "authorization").and_then(|s| s.strip_prefix("Bearer ")).map(str::to_owned).or_else(|| cookie(headers, COOKIE))
 }
-/// What identifies the caller for idempotency keys.
-pub fn credential(headers: &HeaderMap) -> Option<String> {
-    header(headers, "authorization").map(str::to_owned).or_else(|| cookie(headers, COOKIE))
-}
 fn set_cookie(app: &App, name: &str, value: &str, age: i64) -> String {
     format!(
         "{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{}",
@@ -355,8 +351,19 @@ pub async fn org_members(app: &App, actor: &Actor) -> Result<Vec<Value>> {
     Ok(v["members"].as_array().cloned().unwrap_or_default())
 }
 
+tokio::task_local! {
+    /// Who sent the change that is being made, when `idempotent` has just checked it for this very request.
+    static CHECKED: Actor;
+}
+/// Makes a change for an account that was checked for it, so Silicon Accounts is asked once per request and not twice.
+pub async fn already_checked<T>(a: Actor, change: impl Future<Output = T>) -> T {
+    CHECKED.scope(a, change).await
+}
 /// Who is calling. Checked live with Silicon Accounts on every request.
 pub async fn actor(app: &App, h: &HeaderMap) -> Result<Actor> {
+    if let Ok(checked) = CHECKED.try_with(Actor::clone) {
+        return Ok(checked);
+    }
     let token = session_token(h).ok_or_else(|| {
         Error::new(401, "sign_in_required", "Sign in to Silicon Payments.")
             .hint("In a browser open /v1/auth/start. In the CLI run `silicon-payments login --slt TOKEN`.")

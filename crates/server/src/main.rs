@@ -16,7 +16,7 @@ use aes_gcm::{
 use axum::{
     Json, Router,
     body::Body,
-    extract::{Request, State},
+    extract::{MatchedPath, Request, State},
     http::{HeaderMap, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -457,7 +457,7 @@ fn can_be_saved(v: &Value) -> bool {
         _ => true,
     }
 }
-async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Response {
+async fn idempotent(State(app): State<App>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_owned();
     if req.uri().path_and_query().is_some_and(|p| p.as_str().contains("%00")) {
         return invalid("The address has a character that can't be used.").into_response();
@@ -468,6 +468,7 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
         || path.starts_with("/v1/auth/")
         || path.starts_with("/v1/dev/")
         || path == "/v1/razorpay/webhook"
+        || req.extensions().get::<MatchedPath>().is_none()
     {
         return next.run(req).await;
     }
@@ -479,12 +480,19 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
     if key.is_empty() || key.len() > 200 {
         return invalid("Idempotency-Key must be 1 to 200 characters.").into_response();
     }
-    // A key belongs to whoever sent it: an app is the same app when it retries with a freshly issued proof.
-    let scope = match auth::seller_proof(&app, req.headers()).await {
-        // Not hashed, so no made-up credential can ever match it.
-        Ok(Some(seller)) => format!("app:{seller}"),
-        Err(e) if e.status >= 500 => return e.into_response(),
-        _ => hash(&auth::credential(req.headers()).unwrap_or_default()),
+    // A key belongs to the app or the account that sent it, not to the proof or sign-in it came with: a retry may come with
+    // a newer one. Whoever can't be recognised right now is told so, and gets no saved answer.
+    let (scope, account) = match auth::seller_proof(&app, req.headers()).await {
+        Ok(Some(seller)) => {
+            // It acts as the app alone, so what is saved for the app is never what an account did.
+            req.headers_mut().remove("cookie");
+            (format!("app:{seller}"), None)
+        }
+        Ok(None) => match auth::actor(&app, req.headers()).await {
+            Ok(a) => (format!("account:{}", a.uuid), Some(a)),
+            Err(e) => return e.into_response(),
+        },
+        Err(e) => return e.into_response(),
     };
     let (parts, body) = req.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else {
@@ -534,7 +542,11 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
                     .hint("Retry in a moment with the same key.")),
             };
         }
-        let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+        let change = next.run(Request::from_parts(parts, Body::from(bytes)));
+        let response = match account {
+            Some(a) => auth::already_checked(a, change).await,
+            None => change.await,
+        };
         let status = response.status();
         let (head, body) = response.into_parts();
         let bytes = axum::body::to_bytes(body, 8 * 1024 * 1024).await.map_err(|_| internal())?;

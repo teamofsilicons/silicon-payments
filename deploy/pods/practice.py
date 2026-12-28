@@ -55,7 +55,7 @@ def clean(answers, slowest):
 # The practice copy as it will really be: Accounts can't be reached, so only what comes before that can be asked.
 asks = {"a saved sign-in": ("GET", "/v1/balance", {"authorization": f"Bearer {rita.token}"}, "", "session_expired"),
         "one that has to be refreshed": ("GET", "/v1/balance", {"authorization": f"Bearer {old.token}"}, "", "session_expired"),
-        "the same Idempotency-Key again": ("POST", "/v1/topups", {"authorization": f"Bearer {rita.token}", "idempotency-key": "practice-topup"}, json.dumps(TOPUP), CLOSED),
+        "the same Idempotency-Key again": ("POST", "/v1/topups", {"authorization": f"Bearer {rita.token}", "idempotency-key": "practice-topup"}, json.dumps(TOPUP), "session_expired"),
         "the end of a browser sign-in": ("GET", CALLBACK, {"cookie": cookie}, "", CLOSED)}
 # In real data every sign-in was made by the Accounts this copy is pointed at, so it finds them. Here the stand-in made them.
 sql("UPDATE sessions SET accounts='https://backend.accounts.teamofsilicons.com'")
@@ -71,7 +71,7 @@ admin, shop = {"token": two.sign_in("admin").token}, {"proof": "shop"}
 asks = {"saved sign-in": ("GET", "/v1/balance", None, {"token": rita.token}, "session_expired"), "saved sign-in, a change": ("POST", "/v1/topups", TOPUP, {"token": rita.token}, "session_expired"),
         "sign-in to refresh": ("GET", "/v1/me", None, {"token": old.token}, "session_expired"),
         "browser sign-in": ("GET", CALLBACK, None, {"headers": {"cookie": cookie}}, CLOSED), "browser sign-in, cancelled": ("GET", f"/v1/auth/callback?state={state}&error=access_denied", None, {"headers": {"cookie": cookie}}, CLOSED),
-        "same key again, a person": ("POST", "/v1/topups", TOPUP, {"token": rita.token, "key": "practice-topup"}, CLOSED), "same key again, an app": ("PUT", "/v1/apps/shop/payout-details", DETAILS, {**shop, "key": "practice-details"}, CLOSED),
+        "same key again, a person": ("POST", "/v1/topups", TOPUP, {"token": two.sign_in("rita").token, "key": "practice-topup"}, CLOSED), "same key again, an app": ("PUT", "/v1/apps/shop/payout-details", DETAILS, {**shop, "key": "practice-details"}, CLOSED),
         "read bank details": ("GET", "/v1/apps/shop/payout-details", None, shop, CLOSED), "change bank details": ("PUT", "/v1/apps/shop/payout-details", DETAILS, shop, CLOSED),
         "ask for a payout": ("POST", "/v1/apps/shop/payouts", {}, shop, CLOSED), "ask with new bank details": ("POST", "/v1/apps/shop/payouts", DETAILS, shop, CLOSED),
         "payouts as an admin sees them": ("GET", "/v1/admin/list/payouts", None, admin, CLOSED), "payouts as the seller sees them": ("GET", "/v1/apps/shop/payouts", None, shop, None),

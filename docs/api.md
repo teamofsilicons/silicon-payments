@@ -53,11 +53,11 @@ Every balance, budget, product, checkout, payment and webhook belongs to one mod
 
 Every `POST`, `PUT`, `PATCH` and `DELETE` under `/v1/` needs an `Idempotency-Key` header of 1 to 200 characters. The only exceptions are the routes under `/v1/auth/`, and the webhook that Razorpay calls. Without it the call answers `idempotency_key_required`.
 
-- Sending the same key again, with the same credential, method, path and body, returns the first answer with the header `idempotent-replayed: true`. The change is not done again.
+- Sending the same key again, from the same account or app, with the same method, path and body, returns the first answer with the header `idempotent-replayed: true`. The change is not done again.
 - The same key with a different method, path or body answers `idempotency_key_reused`.
 - While the first attempt is still running, a second one answers `in_progress`.
 - Answers with a `5xx` status or `401` are not remembered. Retry those with the same key. Every other answer is remembered, including refusals. After you fix the cause of a `4xx`, use a new key.
-- Keys are remembered for each sign-in, and for an app's server for the app. A retry must come from the same sign-in, or carry a proof from the same app.
+- A key belongs to the account that sent it, or for an app's server to the app. A retry can come with a newer sign-in of the same account, or a newer proof from the same app. It has to be signed in: an ended sign-in answers `session_expired`, not the first answer. A Silicon and its custodian are two accounts, so each has its own keys.
 
 ## Lists
 

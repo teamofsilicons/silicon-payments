@@ -194,6 +194,45 @@ test("GET /v1/history", "/v1/history?limit=5", who=asha, strangers=[(bela, None)
 odd = [call("GET", f"/v1/history?limit={v}&before={v}", who=asha).status for v in ("-5", "abc", str(HUGE), str(10**30))]
 check("Odd page sizes are answered", odd == [200] * 4, odd)
 
+print("\n--- The same Idempotency-Key after signing in again")
+KEY, ORDERED = "idas-first-order", {"cents": 900, "country": "IN", "mode": "test"}
+pretend_of = lambda user: call("GET", "/v1/balance?mode=test", who=user).body["total_cents"]
+ida = next(turn).sign_in("ida")
+first = call("POST", "/v1/topups", ORDERED, ida, key=KEY)
+call("POST", "/v1/auth/logout", {}, ida)
+CHECKS = ("POST /v1/oauth/introspect", "GET /v1/userinfo", "GET /v1/integrations/silicon-payments/me")
+def asking(*args, **kw):
+    """The answer, and how often Accounts and Organizations were asked who this is."""
+    earlier = standin.counts()
+    answer, later = call(*args, **kw), standin.counts()
+    return answer, [later.get(c, 0) - earlier.get(c, 0) for c in CHECKS]
+nobody = {"ended": {"who": ida}, "made up": {"headers": {"authorization": "Bearer made-up"}}, "the account's id": {"headers": {"authorization": f"Bearer account:{ida.uuid}"}},
+          "its old address": {"headers": {"authorization": f"account:{ida.uuid}"}}, "in a cookie": {"headers": {"cookie": f"sp_session=account:{ida.uuid}", "origin": PAGES}}, "none": {}}
+refused = {what: asking("POST", "/v1/topups", ORDERED, key=KEY, **credential) for what, credential in nobody.items()}
+check("Without a live sign-in nobody gets the saved answer, and Accounts is not asked", all(a.status == 401 and a.headers["idempotent-replayed"] is None and asked == [0, 0, 0] for a, asked in refused.values()), {k: (a.status, a.code, asked) for k, (a, asked) in refused.items()})
+ida_again = next(turn).sign_in("ida")
+again, asked_again = asking("POST", "/v1/topups", ORDERED, ida_again, key=KEY)
+check("The same account signed in again gets the first answer, and nothing is added twice",
+      ida_again.token != ida.token and first.body["paid"] is True and (again.status, again.body, again.headers["idempotent-replayed"]) == (first.status, first.body, "true") and pretend_of(ida_again) == 900, f"{pretend_of(ida_again)} cents")
+by_cookie = call("POST", "/v1/topups", ORDERED, key=KEY, headers={"cookie": f"sp_session={ida_again.token}", "origin": PAGES})
+check("So does its browser", by_cookie.body == first.body and by_cookie.headers["idempotent-replayed"] == "true" and pretend_of(ida_again) == 900, by_cookie.status)
+other_body = call("POST", "/v1/topups", {**ORDERED, "cents": 901}, ida_again, key=KEY)
+check("Another change with that key is still refused after signing in again", other_body.code == "idempotency_key_reused" and pretend_of(ida_again) == 900, other_body.code)
+once = call("POST", "/v1/topups", ORDERED, bela, key=KEY)
+check("Another account with the same key makes its own change", once.status == 200 and once.headers["idempotent-replayed"] is None and once.body["topup"]["id"] != first.body["topup"]["id"] and pretend_of(bela) == 900, once.status)
+asked_for = {"kind": "money", "cents": 5, "mode": "test"}
+nox = next(turn).sign_in("si.nox.ida")
+theirs = [call("POST", "/v1/requests", asked_for, user, key="one-key") for user in (nox, ida_again)]
+check("A Silicon and its custodian don't share keys", [a.headers["idempotent-replayed"] for a in theirs] == [None, None] and theirs[0].status == 200 and theirs[0].body != theirs[1].body, [(a.status, a.code) for a in theirs])
+new, asked_new = asking("POST", "/v1/topups", ORDERED, ida_again)
+check("Each change asks Accounts who it is once, and so does a retry", new.status == 200 and asked_new == asked_again == [1, 1, 1], (asked_new, asked_again))
+both = call("POST", "/v1/topups", ORDERED, SHOP, key="proof-and-cookie", headers={"cookie": f"sp_session={ida_again.token}", "origin": PAGES})
+check("An app's proof acts for the app alone, never for the account of a cookie next to it", both.status == 401 and pretend_of(ida_again) == 1800, both)
+race = at_once(*[lambda user=user: next(turn).post("/v1/topups", {**ORDERED, "cents": 1000}, token=user.token, key="at-once") for user in (ida_again, next(turn).sign_in("ida"), next(turn).sign_in("ida"))])
+check("Three sign-ins of one account that send the same key at once make one change", {a.status for a in race} <= {200, 409} and 200 in {a.status for a in race} and pretend_of(ida_again) == 2800, [a.status for a in race])
+lost = call("POST", "/v1/nowhere", {}, key="nowhere")
+check("A change at an unknown address answers 404, without a sign-in too", lost.status == 404 and lost.code == "not_found", lost.status)
+
 print("\n--- Razorpay's messages")
 TESTED.add("POST /v1/razorpay/webhook")
 
