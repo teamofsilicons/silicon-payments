@@ -131,6 +131,7 @@ not_seller = [(RIVAL, {"wrong_app"}), (asha, {"not_an_author"}), (nova, {"not_an
 
 print("\n--- Open to everyone")
 test("GET /healthz", "/healthz", anonymous=None, good=lambda a: a.body["ready"] is True)
+test("GET /health", "/health", anonymous=None, good=lambda a: a.body["status"] == "ok")
 test("GET /readyz", "/readyz", anonymous=None, good=lambda a: a.body["ready"] is True)
 test("GET /v1/meta", "/v1/meta", anonymous=None, good=lambda a: a.body["accounts_url"] == "https://accounts.example" and a.body["backend_url"] == "https://backend.payments.example.test")
 unknown = call("GET", "/v1/nothing", who=asha)

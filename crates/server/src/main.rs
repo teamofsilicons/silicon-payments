@@ -577,17 +577,6 @@ fn health_snapshot() -> Value {
     })
 }
 
-#[cfg(test)]
-mod health_tests {
-    #[test]
-    fn health_snapshot_has_stable_fields() {
-        let value = super::health_snapshot();
-        for field in ["status", "service", "uptime_seconds", "memory", "storage", "requests_total", "requests_by_endpoint", "process"] {
-            assert!(value.get(field).is_some(), "missing health field {field}");
-        }
-        assert_eq!(value["status"], "ok");
-    }
-}
 /// This copy can work: its database answers and has every change this version needs. No other service is asked, or a
 /// slow neighbour would stop all copies at once.
 async fn ready(State(app): State<App>) -> Result<Json<Value>> {
@@ -659,4 +648,16 @@ pub fn rows_json(rows: &[sqlx::postgres::PgRow]) -> Vec<Value> {
 }
 pub fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
     h.get(name).and_then(|v| v.to_str().ok())
+}
+
+#[cfg(test)]
+mod health_tests {
+    #[test]
+    fn health_snapshot_has_stable_fields() {
+        let value = super::health_snapshot();
+        for field in ["status", "service", "uptime_seconds", "memory", "storage", "requests_total", "requests_by_endpoint", "process"] {
+            assert!(value.get(field).is_some(), "missing health field {field}");
+        }
+        assert_eq!(value["status"], "ok");
+    }
 }
