@@ -124,13 +124,14 @@ function Pay({ id, me, data, demo, reload }: { id: string; me: Me | null; data: 
   const [done, setDone] = useState<Done | null>(null);
   const [landed, setLanded] = useState(false);
   const c = data.checkout, seller: Seller = data.seller, f = data.funding;
-  // In test mode a custodian can buy as one of their Silicons, to see its budget at work.
+  // In test mode a custodian can buy as one of their Silicons, to see its budget at work. The API names the customer only to
+  // itself and to whoever can do that.
   const as = me && c.mode === "test" && c.customer && c.customer !== me.account.uuid ? (c.customer as string) : null;
   const budgets = useLoad<any>(as ? "/v1/budgets?mode=test" : null);
   const budget = budgets.data?.items.find((b: any) => b.holder === as);
   const silicon = budget ?? budgets.data?.without_budget.find((b: any) => b.holder === as);
   // Known before anything is added: money that can't pay here would stay in the wrong balance.
-  const elsewhere = me && c.customer && c.customer !== me.account.uuid && (as ? budgets.error?.status === 403 || (budgets.data && !silicon) : true);
+  const elsewhere = f.for_another_account || (as && (budgets.error?.status === 403 || (budgets.data && !silicon)));
   const home = demo ? `/demo/${id}` : c.success_url;
 
   useEffect(() => {

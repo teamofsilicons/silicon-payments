@@ -256,11 +256,11 @@ A request:
 
 **`GET /v1/checkouts/{id}`** is the checkout as its buyer sees it. A demo shop's checkout is shown only to the shop's owner and to its `customer`. Anyone else gets `checkout_not_found`.
 
-- `checkout`: `id`, `app_id`, `mode`, `name`, `description`, `cents`, `kind`, `period`, `status` (`open`, `paid`, `expired`, `cancelled`), `expires_at`, and more.
+- `checkout`: `id`, `app_id`, `mode`, `name`, `description`, `cents`, `kind`, `period`, `status` (`open`, `paid`, `expired`, `cancelled`), `success_url`, `cancel_url`, `expires_at`. `customer`, an account uuid, is there only when you are that account, or in test mode when you can pay as it, described below. The app reads the rest, like its `metadata`, at [its own address](#checkouts).
 - `seller`: how the checkout looks: `app_id`, `name`, `logo_url`, `colors`, `font_family`, `text`, `button`.
 - `always_shown`: `{"sold_by": "Sold by Team of Silicons", "paid_with": "Paid with your Silicon Balance"}`.
 - `mandate`: only for a subscription. The words the buyer agrees to.
-- `funding`: when signed in, `{"signed_in": true, "account", "kind", "pays_from": "balance" or "budget", "have_cents", "covered", "short_cents", "can_add_money", "country", "min_charge_cents"}`. Otherwise `{"signed_in": false, "sign_in_url"}`, the full address to open in a browser.
+- `funding`: when signed in, `{"signed_in": true, "account", "kind", "pays_from": "balance" or "budget", "have_cents", "covered", "short_cents", "for_another_account", "can_add_money", "country", "min_charge_cents"}`. `for_another_account` is `true` when only another account can pay this checkout. Otherwise `{"signed_in": false, "sign_in_url"}`, the full address to open in a browser.
 
 **`POST /v1/checkouts/{id}/pay`** pays from the balance, or for a budget holder from its budget. It needs no body. For a subscription it also agrees to the mandate.
 

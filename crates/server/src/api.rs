@@ -913,7 +913,10 @@ async fn get_checkout(State(app): State<App>, h: HeaderMap, Path(id): Path<Strin
     if seller::is_demo(app_id) && !who.as_ref().is_ok_and(|a| app_id.strip_prefix("demo:") == Some(a.uuid.as_str()) || c["customer"] == a.uuid.as_str()) {
         return Err(Error::new(404, "checkout_not_found", "That checkout does not exist, or it is another account's demo.").hint("Sign in to the account that made it."));
     }
-    let mut out = json!({"checkout":c,"seller":seller::branding(&app, app_id).await?,
+    // Anyone with the link reads this, so every field is named. The seller's notes, who it is for and what became of it are not.
+    let shown = json!({"id":c["id"],"app_id":c["app_id"],"mode":c["mode"],"name":c["name"],"description":c["description"],"cents":c["cents"],
+        "kind":c["kind"],"period":c["period"],"status":c["status"],"success_url":c["success_url"],"cancel_url":c["cancel_url"],"expires_at":c["expires_at"]});
+    let mut out = json!({"checkout":shown,"seller":seller::branding(&app, app_id).await?,
         "always_shown":{"sold_by":"Sold by Team of Silicons","paid_with":"Paid with your Silicon Balance"}});
     if c["kind"] == "subscription" {
         out["mandate"] = json!(format!("By subscribing you agree that {} may be taken from your Silicon Balance every {}, without asking again, until you cancel. You can cancel at any time on {}; it then stays active until the end of the period already paid for.",
@@ -921,6 +924,20 @@ async fn get_checkout(State(app): State<App>, h: HeaderMap, Path(id): Path<Strin
     }
     match who {
         Ok(a) => {
+            // `customer` is told to that account, and in test mode to whoever can pay as it, as `pay_checkout` decides.
+            let customer = c["customer"].as_str();
+            let theirs = match customer {
+                Some(only) if only != a.uuid => {
+                    c["mode"] == "test" && !a.silicon && a.org.as_ref().is_none_or(|org| org.admin) && match holder_of(&app, &a, only).await {
+                        Err(e) if e.status >= 500 => return Err(e),
+                        found => found.is_ok(),
+                    }
+                }
+                _ => true,
+            };
+            if theirs && customer.is_some() {
+                out["checkout"]["customer"] = json!(customer);
+            }
             let mut tx = app.db.begin().await?;
             let src = ledger::source(&mut tx, &a, string(&c, "mode")?).await?;
             tx.commit().await?;
@@ -932,7 +949,7 @@ async fn get_checkout(State(app): State<App>, h: HeaderMap, Path(id): Path<Strin
                 src.balance.cents
             };
             out["funding"] = json!({"signed_in":true,"account":a.id,"kind":a.kind(),"pays_from": if src.needs_budget { "budget" } else { "balance" },
-                "have_cents":have,"covered":have >= price,"short_cents":(price-have).max(0),
+                "have_cents":have,"covered":have >= price,"short_cents":(price-have).max(0),"for_another_account":!theirs,
                 "can_add_money":!src.needs_budget,"country":src.balance.country,
                 "min_charge_cents":money::MIN_CHARGE_CENTS});
         }

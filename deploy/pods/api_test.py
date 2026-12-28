@@ -15,7 +15,7 @@ import time
 import urllib.parse
 import uuid
 
-from pods import HERE, NAME, Server, StandIn, at_once, check, check_logs, confirm, docker, finish, inside, razorpay_says, rows, signed, sql, without_database
+from pods import HERE, NAME, Server, StandIn, User, at_once, check, check_logs, confirm, docker, finish, inside, razorpay_says, rows, signed, sql, without_database
 
 HUGE = 10**18
 LONG = "x" * 200_000
@@ -345,6 +345,32 @@ def new_checkout(**fields):
     return call("POST", "/v1/apps/shop/checkouts", {"name": "Something", "cents": 400, **fields}, SHOP).body["checkout"]["id"]
 
 
+# Every key is written out here, so a new column of the table can't reach a buyer or a stranger without this failing.
+SHOWN = {"id", "app_id", "mode", "name", "description", "cents", "kind", "period", "status", "success_url", "cancel_url", "expires_at"}
+OUTSIDE, FUNDING = {"checkout", "seller", "always_shown", "funding"}, {"signed_in", "account", "kind", "pays_from", "have_cents", "covered", "short_cents", "for_another_account", "can_add_money", "country", "min_charge_cents"}
+LOOK = {"app_id", "name", "logo_url", "homepage_url", "colors", "font_family", "heading_font_family", "text", "button", "given"}
+PRIVATE = {"metadata": {"note": "only-the-seller"}, "success_url": "https://shop.example/thanks", "cancel_url": "https://shop.example/back"}
+
+
+def sees(checkout, who, customer=None, another=False, more=()):
+    """What is wrong with what `who` gets of this checkout: the keys, whose it is, and what only the seller may read."""
+    a = call("GET", f"/v1/checkouts/{checkout}", who=who)
+    f, signed_in = a.body["funding"], isinstance(who, User)
+    right = (set(a.body) == OUTSIDE | set(more) and set(a.body["checkout"]) == SHOWN | ({"customer"} if customer else set()) and a.body["checkout"].get("customer") == customer and set(a.body["seller"]) == LOOK
+             and set(f) == (FUNDING if signed_in else {"signed_in", "sign_in_url"}) and f.get("for_another_account", False) is another and not any(x in a.raw for x in ("only-the-seller", "metadata", product, paid)))
+    return [] if right else [f"{who if who is None or isinstance(who, str) else who.name}: {a}"]
+
+
+for_nova, for_milo = (new_checkout(**PRIVATE, mode="test", customer=c) for c in ("si:nova", "c:milo"))
+live_nova, for_all = new_checkout(**PRIVATE, customer="si:nova"), new_checkout(**PRIVATE, kind="subscription", period="month")
+off = [*sees(checkout, None), *sees(checkout, bela, another=True), *sees(checkout, asha, asha.uuid),
+       *sees(for_nova, None), *sees(for_nova, SHOP), *sees(for_nova, nova, nova.uuid), *sees(for_nova, asha, nova.uuid), *sees(for_nova, bela, another=True), *sees(for_nova, rex, another=True),
+       *sees(live_nova, nova, nova.uuid), *sees(live_nova, asha, another=True), *sees(for_milo, olga, milo.uuid), *sees(for_milo, uma, another=True), *sees(for_milo, asha, another=True),
+       *sees(for_all, None, more=["mandate"]), *sees(for_all, bela, more=["mandate"])]
+check("A checkout shows exactly the documented fields: its customer only to that account and, in test mode, to who can pay as it", not off, "; ".join(off)[:1500])
+theirs = call("GET", f"/v1/apps/shop/checkouts/{for_nova}", who=SHOP).body["checkout"]
+check("The seller still reads its own notes and the customer", theirs["metadata"] == PRIVATE["metadata"] and theirs["customer"] == nova.uuid)
+
 race = new_checkout()
 both = at_once(*[lambda c=c: c.post(f"/v1/checkouts/{race}/pay", token=asha.token) for c in (one, two) * 4])
 check("8 payments of one checkout at the same moment at both copies: paid once", [a.status for a in both].count(200) == 1 and cents_of(asha) == had - 900, sorted(a.status for a in both))
@@ -457,7 +483,7 @@ paid_in(olga, 8000)
 test("GET /v1/org/members", "/v1/org/members", who=olga, strangers=[(asha, {"org_admin_only"}), (milo, {"org_admin_only"}), (nova, {"org_admin_only"}), (uma, None)], hidden=[milo.uuid], good=lambda a: len(a.body["items"]) == 2)
 test("PUT /v1/org/gstin", "/v1/org/gstin", {"gstin": "29ABCDE1234F1Z5"}, olga, strangers=not_manager, wrong=[("missing", {}, 422), ("type", {"gstin": 5}, 422), ("too short", {"gstin": "29A"}, 422), ("too long", {"gstin": LONG}, 422)])
 call("PUT", "/v1/budgets/c:milo", {"cents": 1000}, olga)
-check("A member spends from the org's budget", call("POST", f"/v1/checkouts/{new_checkout(cents=300)}/pay", {}, milo).status == 200 and cents_of(asha) and int(sql("SELECT cents FROM balances WHERE owner_id='org_acme'")) == 7700)
+check("A member spends from the org's budget", call("POST", f"/v1/checkouts/{new_checkout(cents=300)}/pay", {}, milo).status == 200 and cents_of(asha) and int(sql("SELECT cents FROM balances WHERE owner_id='org_acme' AND mode='live'")) == 7700)
 test("GET /v1/org/spending", "/v1/org/spending?days=7", who=olga, strangers=[(uma, None), *not_manager], hidden=["c:milo"], good=lambda a: a.body["by_member"][0]["label"] == "c:milo", wrong=[("mode", None, 422, "/v1/org/spending?mode=real")])
 test("POST /v1/org/app-funds", "/v1/org/app-funds", {"app_id": "shop", "cents": 2000}, olga, strangers=[(asha, {"org_only"}), *not_manager], good=lambda a: a.body["balance_cents"] == 5700,
      wrong=[("missing", {}, 422), ("negative", {"app_id": "shop", "cents": -5}, 422), ("huge", {"app_id": "shop", "cents": HUGE}, 422), ("more than the balance", {"app_id": "shop", "cents": 90_000}, 402), ("unknown app", {"app_id": "ghost", "cents": 5}, 404), *[(w, {"app_id": "shop", "cents": 5, **b}, c) for w, b, c in missing]])
