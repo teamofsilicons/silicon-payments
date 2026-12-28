@@ -936,7 +936,7 @@ async fn get_checkout(State(app): State<App>, h: HeaderMap, Path(id): Path<Strin
                 "can_add_money":!src.needs_budget,"country":src.balance.country,
                 "min_charge_cents":money::MIN_CHARGE_CENTS});
         }
-        Err(e) if e.status == 401 => out["funding"] = json!({"signed_in":false,"sign_in_url":format!("/auth/start?return_to=/checkout/{id}")}),
+        Err(e) if e.status == 401 => out["funding"] = json!({"signed_in":false,"sign_in_url":format!("{}/auth/start?return_to=/checkout/{id}", app.config.endpoints.pages)}),
         Err(e) => return Err(e),
     }
     Ok(Json(out))

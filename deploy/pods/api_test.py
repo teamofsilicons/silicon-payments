@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 import time
+import urllib.parse
 import uuid
 
 from pods import HERE, NAME, Server, StandIn, at_once, check, check_logs, confirm, docker, finish, inside, razorpay_says, rows, signed, sql, without_database
@@ -138,13 +139,17 @@ unknown = call("GET", "/v1/nothing", who=asha)
 check("An unknown address answers 404", unknown.status == 404 and unknown.code == "not_found", unknown.status)
 
 print("\n--- Signing in")
-start = test("GET /auth/start", "/auth/start?return_to=//evil.example", anonymous=None, ok=(303,), good=lambda a: a.headers["location"].startswith("https://accounts.example/authorize?") and "code_challenge=" in a.headers["location"])
-state = re.search(r"state=([^&]+)", start.headers["location"]).group(1)
-cookie = start.headers["set-cookie"].split(";")[0]
-test("GET /auth/callback", f"/auth/callback?state={state}&code=code-asha-{state[:8]}", anonymous=None, ok=(303,), headers={"cookie": cookie}, good=lambda a: a.headers["location"] == "/",
-     wrong=[("no state", None, 400, "/auth/callback"), ("somebody else's state", None, 400, "/auth/callback?state=other&code=code-asha-9"), ("cancelled", None, 400, f"/auth/callback?state={state}&error=access_denied")])
-stolen = call("GET", f"/auth/callback?state={state}&code=code-asha-{state[:8]}")
-check("A callback without the browser's own cookie signs nobody in", 400 <= stolen.status < 500 and not stolen.headers["set-cookie"], stolen.status)
+PAGES = "https://payments.example.test"
+# The first pair is for the site from before 2026-12-29. Whatever return_to says, they come back to a page of ours.
+for at, return_to, page in (("/auth", "//evil.example", "/"), ("/v1/auth", "/history?mode=test", "/history?mode=test")):
+    start = test(f"GET {at}/start", f"{at}/start?return_to={urllib.parse.quote(return_to, safe='')}", anonymous=None, ok=(303,), good=lambda a: a.headers["location"].startswith("https://accounts.example/authorize?") and "code_challenge=" in a.headers["location"]
+                 and f"redirect_uri={urllib.parse.quote(PAGES + '/auth/callback', safe='')}" in a.headers["location"])
+    state = re.search(r"state=([^&]+)", start.headers["location"]).group(1)
+    cookie = start.headers["set-cookie"].split(";")[0]
+    test(f"GET {at}/callback", f"{at}/callback?state={state}&code=code-asha-{state[:8]}", anonymous=None, ok=(303,), headers={"cookie": cookie}, good=lambda a: a.headers["location"] == PAGES + page,
+         wrong=[("no state", None, 400, f"{at}/callback"), ("somebody else's state", None, 400, f"{at}/callback?state=other&code=code-asha-9"), ("cancelled", None, 400, f"{at}/callback?state={state}&error=access_denied")])
+    stolen = call("GET", f"{at}/callback?state={state}&code=code-asha-{state[:8]}")
+    check(f"{at}/callback without the browser's own cookie signs nobody in", 400 <= stolen.status < 500 and not stolen.headers["set-cookie"], stolen.status)
 test("POST /v1/auth/slt", "/v1/auth/slt", {"slt": f"slt-asha-{uuid.uuid4().hex}"}, anonymous=None, good=lambda a: a.body["account"]["uuid"] == asha.uuid,
      wrong=[("missing", {}, {"invalid_input"}), ("wrong type", {"slt": 5}, {"invalid_input"}), ("not a token", {"slt": "bad"}, {"invalid_slt"}), ("too long", {"slt": LONG}, 401)])
 test("GET /v1/me", "/v1/me", who=asha, strangers=[(bela, None), (SHOP, 401)], hidden=[asha.uuid], good=lambda a: a.body["account"]["uuid"] == asha.uuid and a.body["admin"] is False)
@@ -152,6 +157,9 @@ browser = {"cookie": f"sp_session={asha.token}; sp_accounts={bela.token}", "orig
 test("GET /v1/auth/accounts", "/v1/auth/accounts", headers=browser, good=lambda a: [x["uuid"] for x in a.body["accounts"]] == [bela.uuid])
 test("POST /v1/auth/switch", "/v1/auth/switch", {"account_uuid": bela.uuid}, headers=browser, good=lambda a: f"sp_session={bela.token}" in " ".join(a.headers.get_all("set-cookie")),
      wrong=[("missing", {}, {"sign_in_ended"}), ("wrong type", {"account_uuid": 5}, {"sign_in_ended"}), ("an account that is not signed in here", {"account_uuid": olga.uuid}, {"sign_in_ended"})])
+test("GET /v1/auth/keep", "/v1/auth/keep?return_to=/budgets", anonymous=None, ok=(303,), headers=browser, good=lambda a: a.headers["location"] == PAGES + "/budgets" and [c.split(";")[0] for c in a.headers.get_all("set-cookie")] == browser["cookie"].split("; "))
+read = [call("GET", "/v1/me", headers={**browser, "origin": origin}) for origin in (PAGES, "https://evil.example", "null")]
+check("Only our own site reads an answer with the browser's cookie", [(a.status, a.headers["access-control-allow-origin"], a.headers["vary"]) for a in read] == [(200, PAGES, "Origin"), (200, None, "Origin"), (200, None, "Origin")], [a.headers["access-control-allow-origin"] for a in read])
 foreign = [call("POST", "/v1/reports", {"message": "x"}, headers=h) for h in ({"cookie": f"sp_session={asha.token}"}, {"cookie": f"sp_session={asha.token}", "origin": "https://evil.example"})]
 check("A change with the browser's cookie needs our own site as its origin", [a.code for a in foreign] == ["origin_required", "invalid_origin"], [a.code for a in foreign])
 leaving = next(turn).sign_in("leaver")
@@ -285,7 +293,7 @@ test("POST /v1/budget/pass", "/v1/budget/pass", {"to": "si:rex", "cents": 200}, 
      wrong=[("missing", {"cents": 5}, 422), ("negative", {"to": "si:rex", "cents": -5}, 422), ("huge", {"to": "si:rex", "cents": HUGE}, 422), ("more than it has", {"to": "si:rex", "cents": 90_000}, 402), ("to itself", {"to": "si:nova", "cents": 5}, 403), ("somebody else's Silicon", {"to": "si:kit", "cents": 5}, {"not_same_custodian"}), ("a Carbon", {"to": "c:asha", "cents": 5}, 403)])
 
 print("\n--- Paying")
-shown = test("GET /v1/checkouts/{id}", f"/v1/checkouts/{checkout}", anonymous=None, good=lambda a: a.body["funding"]["signed_in"] is False and a.body["checkout"]["cents"] == 500, wrong=[("unknown", None, 404, "/v1/checkouts/chk_no")])
+shown = test("GET /v1/checkouts/{id}", f"/v1/checkouts/{checkout}", anonymous=None, good=lambda a: a.body["funding"] == {"signed_in": False, "sign_in_url": f"{PAGES}/auth/start?return_to=/checkout/{checkout}"} and a.body["checkout"]["cents"] == 500, wrong=[("unknown", None, 404, "/v1/checkouts/chk_no")])
 had = cents_of(asha)
 paid = test("POST /v1/checkouts/{id}/pay", f"/v1/checkouts/{checkout}/pay", {}, asha, strangers=[(bela, {"checkout_for_someone_else"}), (nova, {"checkout_for_someone_else"}), (SHOP, 401)], good=lambda a: a.body["paid"] is True and cents_of(asha) == had - 500,
             wrong=[("unknown", {}, 404, "/v1/checkouts/chk_no/pay"), ("as a Silicon with real money", {"as": "si:nova"}, {"test_mode_only"})]).body["payment"]["id"]

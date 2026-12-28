@@ -3,7 +3,7 @@
 use super::*;
 use axum::{
     extract::Query,
-    http::HeaderValue,
+    http::{HeaderValue, Method},
     response::Redirect,
 };
 use silicon_accounts_client::{AuthorizeParams, ProofVerification, pkce_pair, types::ProofKind};
@@ -17,6 +17,10 @@ const COOKIE_SECONDS: i64 = 77_760_000;
 
 pub fn routes() -> Router<App> {
     Router::new()
+        .route("/v1/auth/start", get(start))
+        .route("/v1/auth/callback", get(callback))
+        .route("/v1/auth/keep", get(keep))
+        // The same two, for the site from before 2026-12-29, which passes them on. Remove them once it is gone.
         .route("/auth/start", get(start))
         .route("/auth/callback", get(callback))
         .route("/v1/auth/slt", post(slt))
@@ -46,6 +50,37 @@ pub async fn protect(State(app): State<App>, req: Request, next: Next) -> Respon
         ("cache-control", "no-store"),
     ] {
         response.headers_mut().insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
+
+/// What the site's pages call. Not Razorpay's webhook, the CLI's sign-in, the test routes, or what a browser only opens.
+fn for_pages(path: &str) -> bool {
+    path.starts_with("/v1/")
+        && !path.starts_with("/v1/razorpay/")
+        && !path.starts_with("/v1/dev/")
+        && !matches!(path, "/v1/auth/slt" | "/v1/auth/start" | "/v1/auth/callback" | "/v1/auth/keep")
+}
+/// The pages are at another address than this server, and send the sign-in cookie along. Browsers let only exactly that
+/// address read the answers. What may be changed, and from where, is decided in `protect`, not here.
+pub async fn cross_origin(State(app): State<App>, req: Request, next: Next) -> Response {
+    if !for_pages(req.uri().path()) {
+        return next.run(req).await;
+    }
+    let pages = app.config.endpoints.pages.as_str();
+    let ours = req.headers().get("origin").is_some_and(|origin| origin == pages);
+    let asks_first = ours && req.method() == Method::OPTIONS && req.headers().contains_key("access-control-request-method");
+    let mut response = if asks_first { StatusCode::NO_CONTENT.into_response() } else { next.run(req).await };
+    let headers = response.headers_mut();
+    headers.append("vary", HeaderValue::from_static("Origin"));
+    if ours && let Ok(pages) = HeaderValue::from_str(pages) {
+        headers.insert("access-control-allow-origin", pages);
+        headers.insert("access-control-allow-credentials", HeaderValue::from_static("true"));
+    }
+    if asks_first {
+        headers.insert("access-control-allow-methods", HeaderValue::from_static("GET, POST, PUT, PATCH, DELETE"));
+        headers.insert("access-control-allow-headers", HeaderValue::from_static("content-type, idempotency-key"));
+        headers.insert("access-control-max-age", HeaderValue::from_static("7200"));
     }
     response
 }
@@ -417,6 +452,10 @@ async fn store_session(app: &App, token: &str, v: &Value) -> Result<Value> {
 fn own_page(path: &str) -> bool {
     path.starts_with('/') && !path.starts_with("//") && path.len() <= 2_000 && !path.contains(|c: char| c == '\\' || c.is_control())
 }
+/// The full address of a page of this site: only ever our own address, with a checked path behind it.
+fn page(pages: &str, path: &str) -> String {
+    format!("{pages}{}", if own_page(path) { path } else { "/" })
+}
 async fn start(State(app): State<App>, Query(q): Query<HashMap<String, String>>) -> Result<Response> {
     let (state, pkce, token) = (random(), pkce_pair(), random());
     let mut asked = AuthorizeParams::new(APP_ID, format!("{}/auth/callback", app.config.endpoints.pages))
@@ -502,8 +541,17 @@ async fn callback(State(app): State<App>, h: HeaderMap, Query(q): Query<HashMap<
     let token = token.as_str();
     // The account that was signed in until now stays on this browser, to switch back to.
     let kept = others(&app, cookie(&h, COOKIE).into_iter().chain(remembered(&h)).collect(), token).await?;
-    let mut r = Redirect::to(&return_to).into_response();
+    let mut r = Redirect::to(&page(&app.config.endpoints.pages, &return_to)).into_response();
     set_accounts(&app, &mut r, token, kept.iter().map(|(t, _)| t.as_str()))?;
+    Ok(r)
+}
+/// Gives this browser its own cookies once more and returns to a page. The page opens this after switching accounts:
+/// Safari keeps a cookie from an answer to a page for 7 days only, but one from an address it opened as long as we say.
+async fn keep(State(app): State<App>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Result<Response> {
+    let mut r = Redirect::to(&page(&app.config.endpoints.pages, q.get("return_to").map_or("/", String::as_str))).into_response();
+    if let Some(token) = cookie(&h, COOKIE) {
+        set_accounts(&app, &mut r, &token, remembered(&h).iter().map(String::as_str))?;
+    }
     Ok(r)
 }
 fn remembered(h: &HeaderMap) -> Vec<String> {
@@ -600,13 +648,116 @@ async fn logout(State(app): State<App>, h: HeaderMap) -> Result<Response> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use reqwest::{Method, RequestBuilder, Response};
+
+    const PAGES: &str = "https://payments.example.test";
+    /// Nobody of these may read an answer.
+    const OTHERS: [&str; 8] = [
+        "null", "https://evil.example", "https://payments.example.test.evil.example", "https://evilpayments.example.test", "https://a.payments.example.test",
+        "http://payments.example.test", "https://payments.example.test:8443", "https://backend.payments.example.test",
+    ];
+
+    /// The whole server on a free port. Its database, Accounts and Razorpay don't answer.
+    async fn server() -> impl Fn(Method, &str) -> RequestBuilder {
+        let router = router(app_without_neighbours(PAGES));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(axum::serve(listener, router).into_future());
+        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        move |method, path| client.request(method, format!("http://{address}{path}"))
+    }
+    fn says<'a>(answer: &'a Response, name: &str) -> Option<&'a str> {
+        answer.headers().get(name).map(|v| v.to_str().unwrap())
+    }
+    fn cors(answer: &Response) -> usize {
+        answer.headers().keys().filter(|name| name.as_str().starts_with("access-control-")).count()
+    }
+
+    #[tokio::test]
+    async fn only_the_sites_own_pages_read_answers() {
+        let ask = server().await;
+        // An answer, an unknown address, a missing sign-in and a refused change: errors have to be readable too.
+        for (method, path, status) in [(Method::GET, "/v1/meta", 200), (Method::GET, "/v1/nothing", 404), (Method::GET, "/v1/me", 401), (Method::POST, "/v1/topups", 400)] {
+            let answer = ask(method.clone(), path).header("origin", PAGES).send().await.unwrap();
+            assert_eq!(answer.status().as_u16(), status, "{path}");
+            assert_eq!((says(&answer, "access-control-allow-origin"), says(&answer, "access-control-allow-credentials"), says(&answer, "vary")), (Some(PAGES), Some("true"), Some("Origin")), "{path}");
+            assert_eq!(says(&answer, "cache-control"), Some("no-store"), "{path}");
+            for other in OTHERS {
+                let answer = ask(method.clone(), path).header("origin", other).send().await.unwrap();
+                assert_eq!((cors(&answer), says(&answer, "vary")), (0, Some("Origin")), "{path} from {other}");
+            }
+            let answer = ask(method, path).send().await.unwrap();
+            assert_eq!((cors(&answer), says(&answer, "vary")), (0, Some("Origin")), "{path} without an origin");
+        }
+    }
+    #[tokio::test]
+    async fn only_the_sites_own_pages_may_ask_first() {
+        let ask = server().await;
+        let first = |origin: &'static str, path| ask(Method::OPTIONS, path).header("origin", origin).header("access-control-request-method", "PUT").header("access-control-request-headers", "content-type,idempotency-key");
+        let answer = first(PAGES, "/v1/budgets/si:nova").send().await.unwrap();
+        assert_eq!(answer.status(), 204);
+        for (name, value) in [
+            ("access-control-allow-origin", PAGES), ("access-control-allow-credentials", "true"), ("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE"),
+            ("access-control-allow-headers", "content-type, idempotency-key"), ("access-control-max-age", "7200"), ("vary", "Origin"),
+        ] {
+            assert_eq!(says(&answer, name), Some(value), "{name}");
+        }
+        for other in OTHERS {
+            let answer = first(other, "/v1/budgets/si:nova").send().await.unwrap();
+            assert_eq!((answer.status().as_u16(), cors(&answer), says(&answer, "vary")), (405, 0, Some("Origin")), "{other}");
+        }
+    }
+    #[tokio::test]
+    async fn a_change_with_the_cookie_still_comes_only_from_the_site() {
+        let ask = server().await;
+        let change = |origin: Option<&'static str>| {
+            let change = ask(Method::POST, "/v1/reports").header("cookie", "sp_session=made-up").json(&json!({"message":"x"}));
+            origin.into_iter().fold(change, |change, origin| change.header("origin", origin))
+        };
+        for (origin, code) in OTHERS.map(|other| (Some(other), "invalid_origin")).into_iter().chain([(None, "origin_required")]) {
+            let answer = change(origin).send().await.unwrap();
+            assert_eq!((answer.status().as_u16(), cors(&answer)), (403, 0), "{origin:?}");
+            assert_eq!(answer.json::<Value>().await.unwrap()["error"]["code"], code, "{origin:?}");
+        }
+        // Let through, it is stopped by the next check.
+        let answer = change(Some(PAGES)).send().await.unwrap();
+        assert_eq!(answer.json::<Value>().await.unwrap()["error"]["code"], "idempotency_key_required");
+    }
+    #[tokio::test]
+    async fn what_no_page_calls_stays_closed_to_pages() {
+        let ask = server().await;
+        for (method, path) in [(Method::POST, "/v1/razorpay/webhook"), (Method::OPTIONS, "/v1/razorpay/webhook"), (Method::POST, "/v1/auth/slt"), (Method::POST, "/v1/dev/tick"), (Method::GET, "/v1/auth/keep"), (Method::GET, "/healthz")] {
+            let answer = ask(method, path).header("origin", PAGES).header("access-control-request-method", "POST").send().await.unwrap();
+            assert_eq!((cors(&answer), says(&answer, "vary")), (0, None), "{path}");
+        }
+        // Razorpay sends no origin and no cookie, and gets as far as its signature.
+        let answer = ask(Method::POST, "/v1/razorpay/webhook").body("{}").send().await.unwrap();
+        assert!(says(&answer, "set-cookie").is_none());
+        let status = answer.status();
+        assert_eq!((status.as_u16(), answer.json::<Value>().await.unwrap()["error"]["code"].as_str().unwrap()), (400, "invalid_signature"));
+    }
+    #[tokio::test]
+    async fn keeping_the_cookies_returns_only_to_this_site() {
+        let ask = server().await;
+        for (asked, page) in [("/checkout/chk_1?x=1", "/checkout/chk_1?x=1"), ("//evil.example", "/"), ("https://evil.example", "/"), ("/\\evil.example", "/"), ("@evil.example", "/"), (".evil.example", "/")] {
+            let answer = ask(Method::GET, "/v1/auth/keep").query(&[("return_to", asked)]).header("cookie", "sp_session=one; sp_accounts=two.three").send().await.unwrap();
+            assert_eq!((answer.status().as_u16(), says(&answer, "location")), (303, Some(format!("{PAGES}{page}").as_str())), "{asked}");
+            let set: Vec<_> = answer.headers().get_all("set-cookie").iter().map(|v| v.to_str().unwrap()).collect();
+            assert_eq!(set, ["sp_session=one; Path=/; HttpOnly; SameSite=Lax; Max-Age=77760000; Secure", "sp_accounts=two.three; Path=/; HttpOnly; SameSite=Lax; Max-Age=77760000; Secure"]);
+        }
+        let answer = ask(Method::GET, "/v1/auth/keep").send().await.unwrap();
+        assert_eq!((says(&answer, "location"), says(&answer, "set-cookie")), (Some("https://payments.example.test/"), None));
+    }
     #[test]
     fn sign_in_returns_only_to_this_site() {
         for ok in ["/", "/checkout/chk_1", "/budgets?for=si:nova"] {
-            assert!(super::own_page(ok), "{ok}");
+            assert!(own_page(ok), "{ok}");
+            assert_eq!(page(PAGES, ok), format!("{PAGES}{ok}"));
         }
-        for bad in ["", "https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", &format!("/{}", "a".repeat(2_000))] {
-            assert!(!super::own_page(bad), "{bad}");
+        for bad in ["", "https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", "@evil.example", ".evil.example", ":pw@evil.example", &format!("/{}", "a".repeat(2_000))] {
+            assert!(!own_page(bad), "{bad}");
+            assert_eq!(page(PAGES, bad), format!("{PAGES}/"), "{bad}");
         }
     }
 }

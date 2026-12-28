@@ -1,23 +1,24 @@
 # Payments server
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
-The backend of Silicon Payments: one Rust program, `payments-api`, with the API, the ledger and the timed jobs. The website's own server code, the `silicon-payments` command, other apps' backends and Razorpay call it. It has no pages. All money and all data go through here.
+The backend of Silicon Payments: one Rust program, `payments-api`, with the API, the ledger and the timed jobs. The website's pages, the `silicon-payments` command, other apps' backends and Razorpay call it. It has no pages. All money and all data go through here.
 
 ## How it works
 
-A request goes through `src/main.rs`, which holds the settings, the routes and two checks that run around every route:
+A request goes through `src/main.rs`, which holds the settings, the routes and three steps that run around every route:
 
-1. `auth::protect` refuses a browser change that does not come from the site's own address, and adds the security headers.
-2. `idempotent` makes changes safe to repeat. Every change under `/v1/` needs an `Idempotency-Key` header. The first answer is saved in `operations`, and the same key gets the same answer again. Sign-in, the local test routes and Razorpay's webhook are left out.
+1. `auth::cross_origin` lets the pages of the site, and no other address, read the answers with the sign-in cookie (CORS). It leaves out what no page calls, like Razorpay's webhook.
+2. `auth::protect` refuses a browser change that does not come from the site's own address, and adds the security headers.
+3. `idempotent` makes changes safe to repeat. Every change under `/v1/` needs an `Idempotency-Key` header. The first answer is saved in `operations`, and the same key gets the same answer again. Sign-in, the local test routes and Razorpay's webhook are left out.
 
 Then one of four files answers:
 
 | File | Addresses | Who calls it |
 |---|---|---|
-| `src/auth.rs` | `/auth/start`, `/auth/callback`, `/v1/auth/*`, `/v1/me` | Sign-in, for everybody |
+| `src/auth.rs` | `/v1/auth/*`, `/v1/me`; `/auth/start` and `/auth/callback` for the site from before 2026-12-29 | Sign-in, for everybody |
 | `src/api.rs` | `/v1/balance`, `history`, `quote`, `topups`, `auto-topup`, `budgets`, `limits`, `requests`, `checkouts`, `payments`, `subscriptions`, `org/*`, `reports`, `razorpay/webhook` | Carbons, Silicons and orgs; Razorpay |
 | `src/seller.rs` | `/v1/apps/{app}/*`: products, checkouts, customers, refunds, earnings, payouts, webhook, analytics, org funds | An app's backend, or one of its authors |
 | `src/admin.rs` | `/v1/admin/*` | Admins at Team of Silicons |
@@ -53,7 +54,7 @@ All are environment variables, read when the server starts. `src/endpoints.rs` h
 | `PAYMENTS_TIMER` | `on` by default. With `off` the server does nothing by itself: no renewal, no charge, no webhook, no notification. For a practice copy of real data ([deploy/pods](../../deploy/pods/README.md)). |
 | `PAYMENTS_DRAIN_SECONDS` | How long a copy that is stopping still takes requests, 5 by default. Meanwhile `/readyz` says 503. |
 | `SILICON_PAYMENTS_BACKEND_URL` | This server's own address |
-| `SILICON_PAYMENTS_URL` | The site's address. Browser changes are accepted only from it, and sign-in returns to it. |
+| `SILICON_PAYMENTS_URL` | The site's address. Only its pages may read answers with the sign-in cookie, browser changes are accepted only from it, and sign-in returns to it. It has to be under the same domain as this server, or browsers don't send the cookie. |
 | `SILICON_ACCOUNTS_BACKEND_URL` | Silicon Accounts. The server asks it where people sign in. |
 | `SILICON_ORGANIZATIONS_BACKEND_URL`, `SILICON_APPS_BACKEND_URL`, `SILICON_TING_BACKEND_URL` | The other Silicon services. With another Accounts than ours they are off until you name them. |
 | `SILICON_DEVELOPERS_URL` | Where app authors manage their apps, as a link |

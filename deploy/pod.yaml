@@ -21,7 +21,7 @@ env:
   PAYMENTS_DRAIN_SECONDS: How long a copy that stops still takes requests while the load balancer notices. 5 when it is not set
   PAYMENTS_LOG: How much is logged. info when it is not set
   SILICON_PAYMENTS_BACKEND_URL: This backend's own address
-  SILICON_PAYMENTS_URL: The website. Browser changes are taken only from it, and sign-in returns to it
+  SILICON_PAYMENTS_URL: The website. Only its pages read answers with the sign-in cookie, browser changes are taken only from it, and sign-in returns to it
   SILICON_ACCOUNTS_BACKEND_URL: Where Accounts answers
   SILICON_ORGANIZATIONS_BACKEND_URL: Where Organizations answers
   SILICON_APPS_BACKEND_URL: Where Apps answers

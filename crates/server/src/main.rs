@@ -337,27 +337,6 @@ async fn serve() -> anyhow::Result<()> {
         config: Arc::new(cfg),
         life: pod::Life::new(),
     };
-    let docs = format!("See {}/docs/api.", app.config.endpoints.pages);
-    let not_found = move || std::future::ready(Error::new(404, "not_found", "This API endpoint does not exist.").hint(docs));
-    let router = Router::new()
-        .route("/healthz", get(healthy))
-        // The same answer for people and tools. No counts: it is public.
-        .route("/health", get(healthy))
-        .route("/readyz", get(ready))
-        .route("/v1/meta", get(meta))
-        .route("/v1/dev/clock", post(dev_clock))
-        .route("/v1/dev/tick", post(dev_tick))
-        .route("/v1/dev/outbox", get(dev_outbox))
-        .merge(auth::routes())
-        .merge(api::routes())
-        .merge(seller::routes())
-        .merge(admin::routes())
-        .fallback(not_found)
-        .layer(axum::middleware::from_fn_with_state(app.clone(), idempotent))
-        .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
-        .layer(axum::middleware::from_fn_with_state(app.clone(), auth::protect))
-        .layer(axum::middleware::from_fn_with_state(app.clone(), counted))
-        .with_state(app.clone());
     let listener = tokio::net::TcpListener::bind(env("PAYMENTS_BIND", "0.0.0.0:8080")).await?;
     tracing::info!(address=%listener.local_addr()?, environment = app.config.environment, "Silicon Payments listening");
     if !timer {
@@ -372,7 +351,7 @@ async fn serve() -> anyhow::Result<()> {
         }
     });
     let (close, closed) = tokio::sync::oneshot::channel::<()>();
-    let mut server = tokio::spawn(axum::serve(listener, router).with_graceful_shutdown(async { closed.await.unwrap_or(()) }).into_future());
+    let mut server = tokio::spawn(axum::serve(listener, router(app.clone())).with_graceful_shutdown(async { closed.await.unwrap_or(()) }).into_future());
     tokio::select! {
         _ = stop => {}
         ended = &mut server => { ended??; anyhow::bail!("The server stopped listening by itself") }
@@ -395,6 +374,65 @@ async fn serve() -> anyhow::Result<()> {
     anyhow::ensure!(finished, "Stopped with work still running after {} seconds", pod::STOP_WITHIN.as_secs());
     tracing::info!("Stopped");
     Ok(())
+}
+fn router(app: App) -> Router {
+    let docs = format!("See {}/docs/api.", app.config.endpoints.pages);
+    let not_found = move || std::future::ready(Error::new(404, "not_found", "This API endpoint does not exist.").hint(docs));
+    Router::new()
+        .route("/healthz", get(healthy))
+        // The same answer for people and tools. No counts: it is public.
+        .route("/health", get(healthy))
+        .route("/readyz", get(ready))
+        .route("/v1/meta", get(meta))
+        .route("/v1/dev/clock", post(dev_clock))
+        .route("/v1/dev/tick", post(dev_tick))
+        .route("/v1/dev/outbox", get(dev_outbox))
+        .merge(auth::routes())
+        .merge(api::routes())
+        .merge(seller::routes())
+        .merge(admin::routes())
+        .fallback(not_found)
+        .layer(axum::middleware::from_fn_with_state(app.clone(), idempotent))
+        .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), auth::protect))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), auth::cross_origin))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), counted))
+        .with_state(app)
+}
+/// A server for the tests of the code around the routes: none of its neighbours answers, not even the database.
+#[cfg(test)]
+fn app_without_neighbours(pages: &str) -> App {
+    const NOBODY: &str = "http://127.0.0.1:9";
+    let endpoints = endpoints::Endpoints::read(|name| match name {
+        "SILICON_PAYMENTS_URL" => Some(pages.to_owned()),
+        "SILICON_ACCOUNTS_BACKEND_URL" => Some(NOBODY.to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    App {
+        accounts: AccountsClient::builder().base_url(NOBODY).allow_insecure_http(true).build().unwrap(),
+        http: reqwest::Client::new(),
+        db: sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://postgres@127.0.0.1:9/none").unwrap(),
+        config: Arc::new(Config {
+            app_secret: "made-up".into(),
+            endpoints,
+            postmark_token: String::new(),
+            postmark_url: NOBODY.into(),
+            environment: "staging".into(),
+            delivery: "local".into(),
+            admins: vec![],
+            key: vec![0; 32],
+            rzp_key_id: String::new(),
+            gstin: String::new(),
+            legal_name: String::new(),
+            address: String::new(),
+            rzp_key_secret: "made-up".into(),
+            rzp_webhook_secret: "made-up".into(),
+            rzp_url: NOBODY.into(),
+            fx_url: NOBODY.into(),
+        }),
+        life: pod::Life::new(),
+    }
 }
 const POSTMARK: &str = "https://api.postmarkapp.com/email";
 
