@@ -30,7 +30,7 @@ What `crash.sh` checks: there is one copy, and it is killed with SIGKILL while i
 
 What `daily-check.sh` checks: two copies go through two weeks, with their clocks and Razorpay's moved together. Whatever an admin does with Check Now, the check after midnight UTC sees the whole day before: pressed at noon, pressed twice, pressed just before midnight and saved after it, and pressed while that check runs. A payment made after the click is found each time, and what was seen of a day that still went on is marked as a part of it. A payment that begins just before midnight and is captured an hour, a day or almost five days after the check is found by the next one, and counted once.
 
-What `old-data.sh` checks: a database made with the migrations 0001 to 0004, with rows in every table, is migrated twice. Every old row stays the same, and the server works on it with the old sign-ins, bank details and webhook secrets.
+What `old-data.sh` checks: a database made with the migrations 0001 to 0004, with rows in every table, is migrated twice. Every sign-in ends once (0007) and every other old row stays the same, and the server can still open the old sign-ins, bank details and webhook secrets.
 
 ## What the server does by itself after starting
 

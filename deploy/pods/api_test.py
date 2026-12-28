@@ -140,8 +140,9 @@ check("An unknown address answers 404", unknown.status == 404 and unknown.code =
 
 print("\n--- Signing in")
 PAGES = "https://payments.example.test"
-# The first pair is for the site from before 2026-12-29. Whatever return_to says, they come back to a page of ours.
-for at, return_to, page in (("/auth", "//evil.example", "/"), ("/v1/auth", "/history?mode=test", "/history?mode=test")):
+# Whatever return_to says, they come back to a page of ours.
+at = "/v1/auth"
+for return_to, page in (("//evil.example", "/"), ("/history?mode=test", "/history?mode=test")):
     start = test(f"GET {at}/start", f"{at}/start?return_to={urllib.parse.quote(return_to, safe='')}", anonymous=None, ok=(303,), good=lambda a: a.headers["location"].startswith("https://accounts.example/authorize?") and "code_challenge=" in a.headers["location"]
                  and f"redirect_uri={urllib.parse.quote(PAGES + '/auth/callback', safe='')}" in a.headers["location"])
     state = re.search(r"state=([^&]+)", start.headers["location"]).group(1)
@@ -440,7 +441,7 @@ sql(f"UPDATE outbox SET sent_at=1 WHERE sent_at IS NULL; UPDATE deliveries SET s
     f"UPDATE requests SET expires_at=1 WHERE id=(SELECT id FROM requests WHERE status='open' LIMIT 1);"
     f"UPDATE auto_topups SET next_at={NOW}+3600,reminded_for=NULL WHERE status='active'; UPDATE subscriptions SET period_end={NOW}+3600,reminded_for=NULL WHERE id='{late_sub}'")
 open_request = call("POST", "/v1/requests", {"kind": "money", "cents": 50}, nova).body["request"]["id"]
-old_checkout, old_flow = new_checkout(), call("GET", "/auth/start")
+old_checkout, old_flow = new_checkout(), call("GET", "/v1/auth/start")
 sql(f"UPDATE requests SET expires_at=1 WHERE id='{open_request}'; UPDATE checkouts SET expires_at=1 WHERE id='{old_checkout}'; UPDATE oauth_flows SET created_at=1")
 lost = call("POST", "/v1/topups", {"cents": 1100, "country": "IN"}, asha).body
 standin.pay(lost["razorpay"]["order_id"], "captured")

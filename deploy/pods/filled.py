@@ -26,13 +26,13 @@ sql("SET session_replication_role=replica; UPDATE earnings SET available_at=1")
 assert one.post("/v1/apps/shop/payouts", proof="shop").status == 200
 bought, forgotten = (one.post("/v1/apps/shop/checkouts", {"name": "Pro", "cents": 700, "kind": "subscription", "period": "month"}, proof="shop").body["checkout"]["id"] for _ in "ab")
 assert one.post(f"/v1/checkouts/{bought}/pay", token=rita.token).status == 200
-one.get("/auth/start")
+one.get("/v1/auth/start")
 NOW = "extract(epoch FROM now())::bigint"
 sql(f"UPDATE subscriptions SET period_end={NOW}-5,rzp_customer_id='cust_x',rzp_token_id='token_x',mandate_currency='INR',mandate_max_minor=10000000;"
     f"INSERT INTO auto_topups(balance_id,cents,currency,country,status,rzp_customer_id,rzp_token_id,max_minor,next_at,created_at,updated_at) SELECT id,2000,'INR','IN','active','cust_x','token_x',10000000,{NOW}-5,1,1 FROM balances WHERE mode='live';"
     f"UPDATE checkouts SET expires_at=1 WHERE id='{forgotten}'; UPDATE oauth_flows SET created_at=1")
-flow = one.get("/auth/start")
+flow = one.get("/v1/auth/start")
 state, cookie = urllib.parse.parse_qs(urllib.parse.urlsplit(flow.headers["location"]).query)["state"][0], flow.headers["set-cookie"].split(";")[0]
-CALLBACK = f"/auth/callback?state={state}&code=code-rita-{state[:8]}"
+CALLBACK = f"/v1/auth/callback?state={state}&code=code-rita-{state[:8]}"
 old, leaving = one.sign_in("rita"), one.sign_in("rita")
 sql(f"UPDATE sessions SET expires_at=1 WHERE hash='{hashlib.sha256(old.token.encode()).hexdigest()}'")

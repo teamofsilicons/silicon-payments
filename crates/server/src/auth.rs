@@ -20,9 +20,6 @@ pub fn routes() -> Router<App> {
         .route("/v1/auth/start", get(start))
         .route("/v1/auth/callback", get(callback))
         .route("/v1/auth/keep", get(keep))
-        // The same two, for the site from before 2026-12-29, which passes them on. Remove them once it is gone.
-        .route("/auth/start", get(start))
-        .route("/auth/callback", get(callback))
         .route("/v1/auth/slt", post(slt))
         .route("/v1/auth/logout", post(logout))
         .route("/v1/auth/accounts", get(accounts))
@@ -278,7 +275,7 @@ async fn saved_tokens(app: &App, session_hash: &str) -> Result<(String, Value, i
         .await?
         .ok_or_else(|| {
             Error::new(401, "sign_in_required", "Sign in to Silicon Payments.")
-                .hint("In a browser open /auth/start. In the CLI run `silicon-payments login --slt TOKEN`.")
+                .hint("In a browser open /v1/auth/start. In the CLI run `silicon-payments login --slt TOKEN`.")
         })?;
     if row.get::<bool, _>("revoked") {
         return Err(Error::new(401, "session_expired", "This sign-in has ended.").hint("Sign in again."));
@@ -362,7 +359,7 @@ pub async fn org_members(app: &App, actor: &Actor) -> Result<Vec<Value>> {
 pub async fn actor(app: &App, h: &HeaderMap) -> Result<Actor> {
     let token = session_token(h).ok_or_else(|| {
         Error::new(401, "sign_in_required", "Sign in to Silicon Payments.")
-            .hint("In a browser open /auth/start. In the CLI run `silicon-payments login --slt TOKEN`.")
+            .hint("In a browser open /v1/auth/start. In the CLI run `silicon-payments login --slt TOKEN`.")
     })?;
     let value = tokens(app, &hash(&token)).await?;
     let access = string(&value, "access_token")?;

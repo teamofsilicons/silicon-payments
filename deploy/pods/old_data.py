@@ -52,9 +52,12 @@ before = everything()
 check("It has rows in every table", len(before) == 26 and all(before.values()), f"{len(before)} tables, {sum(map(len, before.values()))} rows, empty: {[t for t, r in before.items() if not r]}")
 OLD = "DATABASE=old; DATABASE_URL=$(address postgres rds.pem); "
 changes = [json.loads(subprocess.run(["bash", "-c", f'. "{HERE}/stack.sh"; {OLD} migrate 2>&1'], check=True, capture_output=True, text=True).stdout.splitlines()[-1])["changes"] for _ in "ab"]
-check("migrate makes the two changes it misses, and the second time none", changes == [2, 0], changes)
+check("migrate makes the three changes it misses, and the second time none", changes == [3, 0], changes)
 after = everything()
-check("Every old row is the same, to the last character, and none came or went", after == before, [t for t in before if before[t] != after[t]] or f"{sum(map(len, after.values()))} rows")
+# `revoked` is the last column a session had then. Every sign-in ends once (0007), and that is the only thing that changes.
+ended = sorted(row.rsplit("\t", 1)[0] + "\tt" for row in before["sessions"])
+check("Every sign-in has ended, and nothing else of it changed", after["sessions"] == ended != before["sessions"], f"{len(ended)} sign-ins")
+check("Every other old row is the same, to the last character, and none came or went", {**after, "sessions": 0} == {**before, "sessions": 0}, [t for t in before if t != "sessions" and before[t] != after[t]] or f"{sum(map(len, after.values()))} rows")
 check("It now has the same tables, columns, indexes and rules as a new one", shape("old") == shape("payments"), f"{len(shape('old'))} lines")
 check("Every session belongs to Team of Silicons' own Accounts, where all of them were made", sql("SELECT string_agg(DISTINCT accounts,',') FROM sessions", "old") == "https://backend.accounts.teamofsilicons.com")
 
@@ -62,6 +65,11 @@ print("\n--- The server on it")
 stack(OLD + 'start_practice right-key -e PAYMENTS_ENCRYPTION_KEY="$TEST_ENCRYPTION_KEY"')
 stack(OLD + "start_practice wrong-key")
 standin.reset()
+_, *gone = inside(("right-key", "GET", "/readyz", 30), *[("right-key", "GET", "/v1/balance", 0, {"authorization": f"Bearer {u.token}"}, "") for u in (rita, old)])
+gone = [json.loads(body or "{}").get("error", {}).get("code") for _, body in gone]
+check("Whoever comes with an old sign-in is asked to sign in again, and Accounts is not asked", gone == ["session_expired"] * 2 and not standin.log("https"), gone)
+# What was sealed before has to open all the same, so from here this test takes that end back.
+sql("UPDATE sessions SET revoked=false", "old")
 asked = ("GET", "/v1/balance", 0, {"authorization": f"Bearer {rita.token}"}, "")
 ready, right, ready_too, wrong = inside(("right-key", "GET", "/readyz", 30), ("right-key", *asked), ("wrong-key", "GET", "/readyz", 30), ("wrong-key", *asked))
 hosts = {e.get("host") for e in standin.log("https")}
@@ -73,7 +81,7 @@ stack(OLD + "start_copy 3 -e PAYMENTS_TIMER=off")
 three = Server("copy-3")
 assert three.ready()
 answers = [three.get("/v1/balance", token=u.token) for u in (rita, old)]
-check("Old sign-ins work: one that is still good, and one that has to be refreshed first", [a.status for a in answers] == [200, 200], [a.status for a in answers])
+check("Old sign-ins can still be opened: one that is still good, and one that has to be refreshed first", [a.status for a in answers] == [200, 200], [a.status for a in answers])
 listed = three.get("/v1/admin/list/payouts", token=three.sign_in("admin").token).body["items"][0]
 check("The bank details of the seller and of the old payout can be read", three.get("/v1/apps/shop/payout-details", proof="shop").body["details"]["legal_name"] == "Shop LLP" and listed["details"] == DETAILS)
 same = three.post("/v1/topups", TOPUP, token=rita.token, key="practice-topup")

@@ -70,7 +70,7 @@ check("It gets ready", two.ready())
 admin, shop = {"token": two.sign_in("admin").token}, {"proof": "shop"}
 asks = {"saved sign-in": ("GET", "/v1/balance", None, {"token": rita.token}, "session_expired"), "saved sign-in, a change": ("POST", "/v1/topups", TOPUP, {"token": rita.token}, "session_expired"),
         "sign-in to refresh": ("GET", "/v1/me", None, {"token": old.token}, "session_expired"),
-        "browser sign-in": ("GET", CALLBACK, None, {"headers": {"cookie": cookie}}, CLOSED), "browser sign-in, cancelled": ("GET", f"/auth/callback?state={state}&error=access_denied", None, {"headers": {"cookie": cookie}}, CLOSED),
+        "browser sign-in": ("GET", CALLBACK, None, {"headers": {"cookie": cookie}}, CLOSED), "browser sign-in, cancelled": ("GET", f"/v1/auth/callback?state={state}&error=access_denied", None, {"headers": {"cookie": cookie}}, CLOSED),
         "same key again, a person": ("POST", "/v1/topups", TOPUP, {"token": rita.token, "key": "practice-topup"}, CLOSED), "same key again, an app": ("PUT", "/v1/apps/shop/payout-details", DETAILS, {**shop, "key": "practice-details"}, CLOSED),
         "read bank details": ("GET", "/v1/apps/shop/payout-details", None, shop, CLOSED), "change bank details": ("PUT", "/v1/apps/shop/payout-details", DETAILS, shop, CLOSED),
         "ask for a payout": ("POST", "/v1/apps/shop/payouts", {}, shop, CLOSED), "ask with new bank details": ("POST", "/v1/apps/shop/payouts", DETAILS, shop, CLOSED),

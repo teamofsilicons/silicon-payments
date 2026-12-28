@@ -18,7 +18,7 @@ Then one of four files answers:
 
 | File | Addresses | Who calls it |
 |---|---|---|
-| `src/auth.rs` | `/v1/auth/*`, `/v1/me`; `/auth/start` and `/auth/callback` for the site from before 2026-12-29 | Sign-in, for everybody |
+| `src/auth.rs` | `/v1/auth/*`, `/v1/me` | Sign-in, for everybody |
 | `src/api.rs` | `/v1/balance`, `history`, `quote`, `topups`, `auto-topup`, `budgets`, `limits`, `requests`, `checkouts`, `payments`, `subscriptions`, `org/*`, `reports`, `razorpay/webhook` | Carbons, Silicons and orgs; Razorpay |
 | `src/seller.rs` | `/v1/apps/{app}/*`: products, checkouts, customers, refunds, earnings, payouts, webhook, analytics, org funds | An app's backend, or one of its authors |
 | `src/admin.rs` | `/v1/admin/*` | Admins at Team of Silicons |
