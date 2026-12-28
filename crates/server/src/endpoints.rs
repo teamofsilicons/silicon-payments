@@ -58,7 +58,7 @@ impl Endpoints {
 pub fn photos(mut read: Value) -> Value {
     for field in ["pfp_url", "holder_pfp"] {
         if let Some(path) = read[field].as_str().and_then(|url| url.strip_prefix(ACCOUNTS)).and_then(|path| path.strip_prefix("/v1/photos/")) {
-            read[field] = Value::String(format!("{ACCOUNTS_BACKEND}/photos/{path}"));
+            read[field] = Value::String(format!("{ACCOUNTS_BACKEND}/v1/photos/{path}"));
         }
     }
     read
