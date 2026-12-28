@@ -12,15 +12,15 @@ A request goes through `src/main.rs`, which holds the settings, the routes and t
 
 1. `auth::cross_origin` lets the pages of the site, and no other address, read the answers with the sign-in cookie (CORS). It leaves out what no page calls, like Razorpay's webhook.
 2. `auth::protect` refuses a browser change that does not come from the site's own address, and adds the security headers.
-3. `idempotent` makes changes safe to repeat. Every change under `/v1/` needs an `Idempotency-Key` header. It first checks who is calling, and hands that account on to the route, so Silicon Accounts is asked once. The first answer is saved in `operations` for that account or app, and the same key from the same one gets the same answer again, also after signing in again. Sign-in, the local test routes and Razorpay's webhook are left out.
+3. `idempotent` makes changes safe to repeat. Every change under `/v1/` needs an `Idempotency-Key` header. It first checks who is calling, and hands that account on to the route, so Silicon Accounts is asked once. The first answer is saved in `operations` for that account or app, and the same key from the same one gets the same answer again, also after signing in again. Someone it doesn't recognise is refused, and gets no saved answer. Sign-in, the local test routes and Razorpay's webhook are left out.
 
 Then one of four files answers:
 
 | File | Addresses | Who calls it |
 |---|---|---|
 | `src/auth.rs` | `/v1/auth/*`, `/v1/me` | Sign-in, for everybody |
-| `src/api.rs` | `/v1/balance`, `history`, `quote`, `topups`, `auto-topup`, `budgets`, `limits`, `requests`, `checkouts`, `payments`, `subscriptions`, `org/*`, `reports`, `razorpay/webhook` | Carbons, Silicons and orgs; Razorpay |
-| `src/seller.rs` | `/v1/apps/{app}/*`: products, checkouts, customers, refunds, earnings, payouts, webhook, analytics, org funds | An app's backend, or one of its authors |
+| `src/api.rs` | `/v1/balance`, `history`, `quote`, `topups`, `auto-topup`, `budgets`, `limits`, `requests`, `checkouts`, `payments`, `subscriptions`, `org/*`, `people`, `reports`, `razorpay/webhook` | Carbons, Silicons and orgs; Razorpay |
+| `src/seller.rs` | `/v1/apps`, `/v1/apps/{app}/*`: products, checkouts, customers, refunds, earnings, payouts, webhook, analytics, org funds | An app's backend, or one of its authors |
 | `src/admin.rs` | `/v1/admin/*` | Admins at Team of Silicons |
 
 `payments-api migrate` brings the database up to date and ends. `payments-api serve` is the server; it never changes the tables. `/healthz` says that the program runs and asks nobody. `/readyz` says that it can work: its database answers and is up to date, and it is not stopping. `/v1/meta` says which version and addresses this server has. Every endpoint is described in [docs/api.md](../../docs/api.md); there is no OpenAPI file.
@@ -60,10 +60,10 @@ All are environment variables, read when the server starts. `src/endpoints.rs` h
 | `SILICON_DEVELOPERS_URL` | Where app authors manage their apps, as a link |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Razorpay |
 | `PAYMENTS_RAZORPAY_URL`, `PAYMENTS_FX_URL`, `PAYMENTS_POSTMARK_URL` | Razorpay's API, the exchange rates and Postmark. Changed only by tests. |
-| `PAYMENTS_ENVIRONMENT` | `production`, `staging` or `development`; `production` when it is not set. `production` refuses to start without `https` addresses, live Razorpay keys and Razorpay's own address. The `/v1/dev/*` routes exist only outside production. |
-| `PAYMENTS_DELIVERY` | `local` keeps every notification on this machine |
+| `PAYMENTS_ENVIRONMENT` | `production`, `staging` or `development`; `production` when it is not set. `production` refuses to start without `https` addresses, `PAYMENTS_DELIVERY=live`, live Razorpay keys, the webhook secret, and Razorpay's and Postmark's own addresses. The other two refuse a live key. The `/v1/dev/*` routes exist only in `development`. |
+| `PAYMENTS_DELIVERY` | `live` by default. `local` only writes notifications down and sends none |
 | `PAYMENTS_ADMINS` | Account uuids of admins, with commas between them |
-| `PAYMENTS_POSTMARK_TOKEN` | Email. Without it only Silicon Ting is used. |
+| `PAYMENTS_POSTMARK_TOKEN` | Email. Without it only Silicon Ting is used, and emails wait in `outbox`. |
 | `PAYMENTS_GSTIN`, `PAYMENTS_LEGAL_NAME`, `PAYMENTS_ADDRESS` | Printed on invoices |
 | `PAYMENTS_LOG` | How much is logged, `info` by default. One JSON object per line. |
 
@@ -76,5 +76,5 @@ In Postgres. The tables are in [`migrations/`](../../migrations), which `payment
 - Several copies run side by side ([deploy/pods/README.md](../../deploy/pods/README.md)). Nothing is kept in memory that another copy would need, no transaction is open while another service is asked, and work on a timer claims its rows first (`src/worker.rs`, `src/pod.rs`).
 - Amounts are whole cents of dollars. Test mode is pretend money in the same tables, with `mode` = `test`, and never mixes with real money.
 - A Silicon has no balance of its own. It spends from its custodian's balance, through a budget.
-- An older server does not start on a database that a newer one has changed. See [deploy/README.md](../../deploy/README.md) before going back a release.
+- An older server has to work on a database that a newer one has changed, because a release that fails goes back by itself ([deploy/README.md](../../deploy/README.md)). So a migration only does what the version before can live with.
 - If a caller hangs up halfway, the change still finishes. Repeat the call with the same `Idempotency-Key` to get its answer.

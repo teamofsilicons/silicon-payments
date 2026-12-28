@@ -1,4 +1,4 @@
-# Tests the server, the website and the scripts on every pull request and push to main.
+# Tests the server, the website and the scripts on every pull request to staging and push to it.
 # It never deploys, needs no secret, and never calls Razorpay or a live Silicon service.
 name: Test
 
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request stops its older run. Every run on main finishes.
+# A new push to a pull request stops its older run. Every other run finishes.
 concurrency:
   group: test-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true

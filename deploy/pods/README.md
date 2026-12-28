@@ -1,8 +1,8 @@
 # The server as pods
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
-A pod is one running copy of the server. There can be several at once, and each can stop at any moment. This folder holds the proof that this works. [`Dockerfile`](../../Dockerfile) builds the image, and [`deploy/pod.yaml`](../pod.yaml) says what a pod needs. Nothing here is live yet: today the server runs as [deploy/README.md](../README.md) describes.
+A pod is one running copy of the server. There can be several at once, and each can stop at any moment. This folder holds the proof that this works. [`Dockerfile`](../../Dockerfile) builds the image, and [`deploy/pod.yaml`](../pod.yaml) says what a pod needs. The live server runs this way too: [deploy/README.md](../README.md).
 
 ## Test it
 
