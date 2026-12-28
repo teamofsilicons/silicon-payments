@@ -417,7 +417,7 @@ async fn customer(State(app): State<App>, h: HeaderMap, Path((app_id, account)):
     let uuid = string(&profile, "uuid")?;
     let payments = rows_json(&sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {} FROM payments p WHERE app_id=$1 AND mode=$2 AND buyer=$3 ORDER BY created_at DESC LIMIT 200", payment_sql())))
         .bind(&app_id).bind(&c.mode).bind(uuid).fetch_all(&app.db).await?);
-    let subscriptions = rows_json(&sqlx::query("SELECT to_jsonb(s) - 'rzp_customer_id' - 'rzp_token_id' - 'balance_id' FROM subscriptions s WHERE app_id=$1 AND mode=$2 AND subscriber=$3 ORDER BY created_at DESC")
+    let subscriptions = rows_json(&sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {} FROM subscriptions s WHERE app_id=$1 AND mode=$2 AND subscriber=$3 ORDER BY created_at DESC", ledger::FOR_SELLER)))
         .bind(&app_id).bind(&c.mode).bind(uuid).fetch_all(&app.db).await?);
     let active = subscriptions.iter().any(|s| s["status"] == "active");
     let past_due = subscriptions.iter().any(|s| s["status"] == "past_due");
@@ -428,9 +428,9 @@ async fn customer(State(app): State<App>, h: HeaderMap, Path((app_id, account)):
 async fn subscriptions(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String>, Query(q): Q) -> Result<Json<Value>> {
     let c = caller(&app, &h, &app_id, mode_param(&q)).await?;
     let status = q.get("status").cloned().unwrap_or_default();
-    let items = rows_json(&sqlx::query(
-        "SELECT to_jsonb(s) - 'rzp_customer_id' - 'rzp_token_id' - 'balance_id' || jsonb_build_object('subscriber_id',i.public_id,'subscriber_name',i.profile->>'display_name') \
-         FROM subscriptions s LEFT JOIN identities i ON i.uuid=s.subscriber WHERE s.app_id=$1 AND s.mode=$2 AND ($3='' OR s.status=$3) ORDER BY s.created_at DESC LIMIT $4")
+    let items = rows_json(&sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {} || jsonb_build_object('subscriber_name',i.profile->>'display_name') \
+         FROM subscriptions s LEFT JOIN identities i ON i.uuid=s.subscriber WHERE s.app_id=$1 AND s.mode=$2 AND ($3='' OR s.status=$3) ORDER BY s.created_at DESC LIMIT $4", ledger::FOR_SELLER)))
         .bind(&app_id).bind(&c.mode).bind(status).bind(limit_of(&q)).fetch_all(&app.db).await?);
     Ok(Json(json!({"items":items,"mode":c.mode})))
 }
@@ -442,7 +442,8 @@ async fn cancel_subscription(State(app): State<App>, h: HeaderMap, Path((app_id,
     if !owned {
         return Err(Error::new(404, "subscription_not_found", "That subscription does not exist for this app."));
     }
-    let subscription = ledger::cancel_subscription(&mut tx, &id, flag(&body, "immediately")? == Some(true), &c.by, &c.label, body["reason"].as_str().unwrap_or("Cancelled by the seller")).await?;
+    ledger::cancel_subscription(&mut tx, &id, flag(&body, "immediately")? == Some(true), &c.by, &c.label, body["reason"].as_str().unwrap_or("Cancelled by the seller")).await?;
+    let subscription = ledger::subscription_for_seller(&mut tx, &id).await?;
     tx.commit().await?;
     Ok(Json(json!({"subscription":subscription})))
 }
@@ -456,7 +457,7 @@ async fn renew_subscription(State(app): State<App>, h: HeaderMap, Path((app_id, 
         return Err(Error::new(404, "subscription_not_found", "That subscription does not exist for this app."));
     }
     let result = worker::renew_early(&mut tx, &id, flag(&body, "fail")? == Some(true)).await?;
-    let subscription = ledger::subscription_json(&mut tx, &id).await?;
+    let subscription = ledger::subscription_for_seller(&mut tx, &id).await?;
     tx.commit().await?;
     Ok(Json(json!({"result":result,"subscription":subscription})))
 }

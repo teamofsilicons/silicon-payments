@@ -412,6 +412,8 @@ Analytics answers `totals` and `previous` (the same period before), `breakdown`,
 | `POST /v1/apps/{app}/subscriptions/{id}/cancel` | Body: `immediately` (optional, `true` ends it now), `reason` (optional). Send `{}` for neither. | `{"subscription": {...}}` |
 | `POST /v1/apps/{app}/subscriptions/{id}/renew` | Body: `fail` (optional, `true` for a renewal that cannot be paid). Send `{}` otherwise. | `{"result": {"status", "payment_id"}, "subscription": {...}}` |
 
+A subscription has the fields shown in [webhooks](webhooks.md#a-subscription). The list adds `subscriber_name`.
+
 `renew` is for test mode only. It renews now, without waiting for `period_end`, and sends the same events as a real renewal. `result.status` is `renewed` when it was paid. With `fail` the subscription becomes `past_due`, until you call `renew` again without `fail`. Still unpaid after 3 days, it is cancelled, as in live mode. A live or cancelled subscription answers `not_renewable`.
 
 ### Earnings and payouts

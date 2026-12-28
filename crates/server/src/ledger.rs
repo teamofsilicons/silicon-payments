@@ -643,7 +643,8 @@ pub async fn pay_checkout(tx: &mut Tx<'_>, buyer: &Buyer<'_>, paid_by: &str, src
             let summary = format!("{} subscribed to {name}, {} a {period}", buyer.label, dollars(cents));
             tell(tx, &to, &mode, "siliconSubscribed", sub, &summary, json!({"subscription_id":sub,"silicon":buyer.label,"cents":cents,"period":period,"app_id":app_id})).await?;
         }
-        webhook(tx, &app_id, &mode, "subscription.created", subscription.clone()).await?;
+        let sold = subscription_for_seller(tx, sub).await?;
+        webhook(tx, &app_id, &mode, "subscription.created", sold).await?;
     }
     sqlx::query("UPDATE checkouts SET status='paid',payment_id=$2,subscription_id=$3,paid_at=$4 WHERE id=$1")
         .bind(checkout_id)
@@ -655,6 +656,16 @@ pub async fn pay_checkout(tx: &mut Tx<'_>, buyer: &Buyer<'_>, paid_by: &str, src
     Ok(json!({"paid":true,"payment":payment,"subscription":subscription,"balance_cents":src.balance.cents,
         "budget_left_cents":src.budget.as_ref().map(Budget::left)}))
 }
+/// A row `s` of subscriptions as its seller gets it, in webhooks and in its own reads alike. Every field is named, so what
+/// belongs to the buyer (the balance, a card's or UPI's approval, reminders) never goes along.
+pub const FOR_SELLER: &str = "jsonb_build_object('id',s.id,'app_id',s.app_id,'mode',s.mode,'product_id',s.product_id,'name',s.name,'cents',s.cents,'period',s.period,\
+    'subscriber',s.subscriber,'subscriber_id',(SELECT public_id FROM identities WHERE uuid=s.subscriber),'subscriber_kind',s.subscriber_kind,'via_budget',s.via_budget,\
+    'status',s.status,'cancel_at_period_end',s.cancel_at_period_end,'period_start',s.period_start,'period_end',s.period_end,'past_due_since',s.past_due_since,\
+    'cancelled_at',s.cancelled_at,'cancel_reason',s.cancel_reason,'metadata',s.metadata,'created_at',s.created_at)";
+pub async fn subscription_for_seller(tx: &mut Tx<'_>, id: &str) -> Result<Value> {
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT {FOR_SELLER} FROM subscriptions s WHERE id=$1"))).bind(id).fetch_one(&mut **tx).await?)
+}
+/// The same for the subscriber and whoever manages the balance it is paid from.
 pub async fn subscription_json(tx: &mut Tx<'_>, id: &str) -> Result<Value> {
     sqlx::query_scalar(
         "SELECT to_jsonb(s) - 'rzp_customer_id' - 'rzp_token_id' || jsonb_build_object('subscriber_id',(SELECT public_id FROM identities WHERE uuid=s.subscriber),\
@@ -705,9 +716,9 @@ pub async fn cancel_subscription(tx: &mut Tx<'_>, id: &str, immediately: bool, b
     let mut to = owners(tx, &balance.owner_kind, &balance.owner_id).await?;
     to.push(subscriber);
     tell(tx, &to, &mode, "subscriptionCancelled", &format!("{id}:{ends_now}"), &summary, json!({"subscription_id":id,"app_id":app_id,"ends_now":ends_now})).await?;
-    let subscription = subscription_json(tx, id).await?;
-    webhook(tx, &app_id, &mode, "subscription.cancelled", subscription.clone()).await?;
-    Ok(subscription)
+    let subscription = subscription_for_seller(tx, id).await?;
+    webhook(tx, &app_id, &mode, "subscription.cancelled", subscription).await?;
+    subscription_json(tx, id).await
 }
 
 /// Gives, raises, lowers or changes a budget. It applies straight away.

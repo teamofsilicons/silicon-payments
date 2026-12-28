@@ -542,6 +542,18 @@ charges = len([c for c in standin.log("charge") if c["notes"].get("subscription_
 sql(f"UPDATE subscriptions SET past_due_since=past_due_since-4*86400,period_end=period_end-4*86400 WHERE id='{broke}'")
 call("POST", "/v1/dev/tick")
 check("A renewal nobody can pay is charged once, becomes past due, and ends after 3 days", overdue == "past_due" and charges == 1 and sql(f"SELECT status FROM subscriptions WHERE id='{broke}'") == "cancelled", f"{overdue}, {charges} charge")
+# That one has a card's approval with a limit, and `reminded_for` is given a value: nothing of it may reach the seller. Every key is written out, so a new column can't either.
+SOLD = {"id", "app_id", "mode", "product_id", "name", "cents", "period", "subscriber", "subscriber_id", "subscriber_kind", "via_budget", "status", "cancel_at_period_end", "period_start", "period_end",
+        "past_due_since", "cancelled_at", "cancel_reason", "metadata", "created_at"}
+sql(f"UPDATE subscriptions SET reminded_for=5 WHERE id='{broke}'")
+events = {e["type"]: json.loads(e["body"])["data"] for e in rows(f"SELECT type,body FROM deliveries WHERE type LIKE 'subscription.%' AND type<>'subscription.renewed' AND body LIKE '%{broke}%' ORDER BY seq")}
+check("The seller's subscription events hold exactly the documented fields", set(events) == {"subscription.created", "subscription.past_due", "subscription.cancelled"} and all(set(d) == SOLD and d["subscriber_id"] == "c:poor" for d in events.values()), {k: sorted(set(d) ^ SOLD) for k, d in events.items()})
+reads = {"list": next(s for s in call("GET", "/v1/apps/shop/subscriptions?limit=500", who=SHOP).body["items"] if s["id"] == broke), "customer": call("GET", "/v1/apps/shop/customers/c:poor", who=SHOP).body["subscriptions"][0],
+         "cancel": call("POST", f"/v1/apps/shop/subscriptions/{broke}/cancel", {}, SHOP).body["subscription"], "renew": call("POST", f"/v1/apps/shop/subscriptions/{test_sub}/renew", {"fail": True}, SHOP).body["subscription"]}
+more = {"list": {"subscriber_name"}}
+check("So do the seller's own reads, and the list adds the subscriber's name", all(set(s) == SOLD | more.get(k, set()) for k, s in reads.items()), {k: sorted(set(s) ^ SOLD) for k, s in reads.items()})
+own = [call("GET", "/v1/subscriptions", who=poor).body["items"][0], call("POST", f"/v1/subscriptions/{broke}/cancel", {}, poor).body["subscription"]]
+check("The subscriber still sees what its own page shows", all({"via_budget", "renews_from_card_or_upi", "subscriber_id", "period_end", "past_due_since", "cancelled_at"} <= set(s) for s in own) and own[0]["seller_name"] == "The Shop", [sorted(s) for s in own])
 standin.set(charge_status="captured")
 standin.reset()
 test("DELETE /v1/auto-topup", "/v1/auto-topup", None, asha, strangers=not_manager, good=lambda a: a.body == {"auto_topup": {"status": "off"}})
