@@ -90,10 +90,10 @@ FAMILIES_ENDED, USED = set(), set()
 @route("GET", "/.well-known/openid-configuration")
 def discovery(call):
     return {"issuer": "https://accounts.example", "authorization_endpoint": "https://accounts.example/authorize",
-            "token_endpoint": "https://accounts.example/oauth/token", "jwks_uri": "https://accounts.example/.well-known/jwks.json"}
+            "token_endpoint": "https://accounts.example/v1/oauth/token", "jwks_uri": "https://accounts.example/.well-known/jwks.json"}
 
 
-@route("POST", "/oauth/token")
+@route("POST", "/v1/oauth/token")
 def token(call):
     """As Silicon Accounts does it: a refresh token works once. The same key gets the same answer again, a second call with
     that key while the first still runs gets 409, and an old token with any other key signs the whole family out."""
@@ -137,13 +137,13 @@ def holder(access):
     return None if not found or found["family"] in FAMILIES_ENDED else found
 
 
-@route("POST", "/oauth/introspect")
+@route("POST", "/v1/oauth/introspect")
 def introspect(call):
     found = holder(dict(urllib.parse.parse_qsl(call.body.decode())).get("token"))
     return {"active": bool(found), **({"sub": account(found["name"])["uuid"]} if found else {})}
 
 
-@route("POST", "/oauth/revoke")
+@route("POST", "/v1/oauth/revoke")
 def revoke(call):
     found = holder(dict(urllib.parse.parse_qsl(call.body.decode())).get("token"))
     if found:
@@ -158,22 +158,22 @@ def bearer(call):
     return account(found["name"])
 
 
-@route("GET", "/userinfo")
+@route("GET", "/v1/userinfo")
 def userinfo(call):
     return bearer(call)
 
 
-@route("GET", "/accounts/by-id/{id}")
+@route("GET", "/v1/accounts/by-id/{id}")
 def by_id(call, public_id):
     return known("id", urllib.parse.unquote(public_id))
 
 
-@route("GET", "/accounts/{uuid}/silicons")
+@route("GET", "/v1/accounts/{uuid}/silicons")
 def silicons(call, owner):
     return {"items": [a for a in list(ACCOUNTS.values()) if a.get("custodian", {}).get("uuid") == owner], "next_cursor": None}
 
 
-@route("GET", "/accounts/{uuid}")
+@route("GET", "/v1/accounts/{uuid}")
 def by_uuid(call, wanted):
     return known("uuid", wanted)
 
@@ -185,19 +185,19 @@ def known(field, value):
     raise Refused(404, {"error": {"code": "account_not_found", "message": "No such account."}})
 
 
-@route("GET", "/apps/{app}/public")
+@route("GET", "/v1/apps/{app}/public")
 def app_public(call, app):
     if app not in APPS:
         raise Refused(404, {"error": {"code": "app_not_found", "message": "No such app."}})
     return {"app_id": app, "name": APPS[app]}
 
 
-@route("POST", "/proofs/app-verification")
+@route("POST", "/v1/proofs/app-verification")
 def issue_proof(call):
     return {"proof_id": "prf_1", "kind": "app_verification", "proof_token": "proof-silicon-payments", "expires_at": stamp(300)}
 
 
-@route("POST", "/proofs/verify")
+@route("POST", "/v1/proofs/verify")
 def verify_proof(call):
     app = json.loads(call.body)["proof_token"].removeprefix("proof-")
     if app not in APPS:
@@ -208,7 +208,7 @@ def verify_proof(call):
 
 # ---- Silicon Organizations, Apps and Ting
 
-@route("GET", "/integrations/silicon-payments/me")
+@route("GET", "/v1/integrations/silicon-payments/me")
 def organizations(call):
     org = org_of(bearer(call))
     return {"organizations": [{"org_id": org["org_id"], "name": org["name"], "capabilities": {"admin": org["admin"]}}] if org else []}
@@ -218,7 +218,7 @@ def org_of(who):
     return next((org for name, org in SETTINGS["orgs"].items() if name in ACCOUNTS and ACCOUNTS[name] is who), None)
 
 
-@route("GET", "/integrations/silicon-payments/orgs/{org}")
+@route("GET", "/v1/integrations/silicon-payments/orgs/{org}")
 def members(call, org):
     mine = org_of(bearer(call))
     if not mine or mine["org_id"] != org:
@@ -226,22 +226,22 @@ def members(call, org):
     return {"members": [{"uuid": account(name)["uuid"], "id": account(name)["id"], "admin": o["admin"]} for name, o in SETTINGS["orgs"].items() if o["org_id"] == org]}
 
 
-@route("GET", "/apps/{app}/authors")
+@route("GET", "/v1/apps/{app}/authors")
 def authors(call, app):
     return {"items": [{"uuid": account(name)["uuid"], "id": account(name)["id"]} for name in SETTINGS["authors"].get(app, [])]}
 
 
-@route("GET", "/authors/{uuid}")
+@route("GET", "/v1/authors/{uuid}")
 def apps_of(call, uuid):
     return {"items": [{"app_id": app, "name": APPS[app]} for app, names in SETTINGS["authors"].items() if any(account(n)["uuid"] == uuid for n in names)]}
 
 
-@route("POST", "/apps/{app}/types")
+@route("POST", "/v1/apps/{app}/types")
 def ting_type(call, app):
     return {}
 
 
-@route("POST", "/tings")
+@route("POST", "/v1/tings")
 def ting(call):
     body = json.loads(call.body)
     log("ting", to=body["for"], key=body["key"], type=body["type"])

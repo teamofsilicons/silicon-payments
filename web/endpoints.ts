@@ -2,6 +2,6 @@
 
 /** What the site's own server code calls. Pages never call it: they ask the site. */
 export const PAYMENTS_BACKEND_URL = "https://backend.payments.teamofsilicons.com";
-/** Sites a person can open. The server names its own in /meta; these stand in until it has answered. */
+/** Sites a person can open. The server names its own in /v1/meta; these stand in until it has answered. */
 export const ACCOUNTS_URL = "https://accounts.teamofsilicons.com";
 export const DEVELOPERS_URL = "https://developers.teamofsilicons.com";

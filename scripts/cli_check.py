@@ -31,7 +31,7 @@ def cli(home, *args, stdin=None, fail=False, env=None):
 
 
 def slt(account):
-    token = _site(account, "POST", "/me/short-lived-tokens", {"app_id": "silicon-payments"})
+    token = _site(account, "POST", "/v1/me/short-lived-tokens", {"app_id": "silicon-payments"})
     return token.get("slt") or token.get("token")
 
 

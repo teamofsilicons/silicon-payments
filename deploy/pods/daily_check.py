@@ -24,18 +24,18 @@ def at(day, clock):
     wanted = START + day * DAY + hours * 3600 + minutes * 60 + seconds
     standin.set(clock=wanted - time.time())
     for copy in (one, two):
-        ahead = wanted - copy.post("/dev/clock").body["now"]
-        copy.post("/dev/clock", {"advance_days": (ahead + 0.5) / DAY})
+        ahead = wanted - copy.post("/v1/dev/clock").body["now"]
+        copy.post("/v1/dev/clock", {"advance_days": (ahead + 0.5) / DAY})
 
 
 def timed_work(*copies):
-    answers = at_once(*[lambda c=c: c.post("/dev/tick", timeout=60) for c in copies or (one, two)])
+    answers = at_once(*[lambda c=c: c.post("/v1/dev/tick", timeout=60) for c in copies or (one, two)])
     assert all(a.status == 200 for a in answers), answers
     return sum(a.body.get("reconciled", 0) for a in answers)
 
 
 def check_now(copy=one, day=None):
-    answer = copy.post("/admin/reconcile", {"day": day} if day else {}, token=admin.token, timeout=60)
+    answer = copy.post("/v1/admin/reconcile", {"day": day} if day else {}, token=admin.token, timeout=60)
     assert answer.status == 200, answer
     return answer.body["report"]
 
@@ -59,7 +59,7 @@ def unknown_payment(status="captured"):
 
 
 def paid_but_nobody_told_us(cents, status="captured"):
-    started = one.post("/topups", {"cents": cents, "country": "IN"}, token=rita.token)
+    started = one.post("/v1/topups", {"cents": cents, "country": "IN"}, token=rita.token)
     assert started.status == 200, started
     return standin.pay(started.body["razorpay"]["order_id"], status)["id"]
 
@@ -74,7 +74,7 @@ def balance():
 
 
 def overview():
-    return one.get("/admin/overview", token=admin.token).body
+    return one.get("/v1/admin/overview", token=admin.token).body
 
 
 class Slow:
@@ -181,7 +181,7 @@ check("One made during the day does not count: the nightly check runs, and finds
 at(6, "12:30")
 old(6, START + 7 * DAY + 12)
 at(7, "00:00:20")
-listed = {(i["day"], i["created_at"]): i["whole_day"] for i in one.get("/admin/list/reconciliations", token=admin.token).body["items"]}
+listed = {(i["day"], i["created_at"]): i["whole_day"] for i in one.get("/v1/admin/list/reconciliations", token=admin.token).body["items"]}
 check("One made in the night counts: the day is not checked again", timed_work() == 0 and len(checks(6)) == 1)
 check("The list says for each whether it saw the whole day", listed[name(5), START + 5 * DAY + 45_000] is False and listed[name(6), START + 7 * DAY + 12] is True and set(map(type, listed.values())) == {bool}, f"{len(listed)} rows")
 
@@ -223,7 +223,7 @@ at(13, "23:00")
 captured(days)
 last = night_of(13)
 check("Captured almost five days after the check: still found, once", last == (1, 1, [days]) and night_of(14) == (0, 0, []), last)
-shown = [seen for seen in (overview()["last_whole_day"], overview()["last_reconciliation"], *one.get("/admin/list/reconciliations", token=admin.token).body["items"], {"report": noon})]
+shown = [seen for seen in (overview()["last_whole_day"], overview()["last_reconciliation"], *one.get("/v1/admin/list/reconciliations", token=admin.token).body["items"], {"report": noon})]
 check("The list of counted payments stays in the database", not [s for s in shown if "counted" in s["report"]] and any(c["report"].get("counted") for c in checks(9)), f"{len(shown)} results")
 
 print("\n--- A day long ago")

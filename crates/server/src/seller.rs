@@ -11,35 +11,35 @@ use axum::{
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/apps", get(my_apps))
-        .route("/apps/{app}/seller", get(get_seller))
-        .route("/apps/{app}/seller/request", post(request_access))
-        .route("/apps/{app}/seller/agreement", post(accept_agreement))
-        .route("/apps/{app}/seller/checkout-style", put(set_style))
-        .route("/apps/{app}/products", get(products).post(create_product))
-        .route("/apps/{app}/products/{id}", patch(update_product))
-        .route("/apps/{app}/checkouts", get(checkouts).post(create_checkout))
-        .route("/apps/{app}/checkouts/{id}", get(get_checkout))
-        .route("/apps/{app}/payments", get(payments))
-        .route("/apps/{app}/payments/{id}", get(payment))
-        .route("/apps/{app}/payments/{id}/refund", post(refund))
-        .route("/apps/{app}/refunds", get(refunds))
-        .route("/apps/{app}/customers", get(customers))
-        .route("/apps/{app}/customers/{account}", get(customer))
-        .route("/apps/{app}/subscriptions", get(subscriptions))
-        .route("/apps/{app}/subscriptions/{id}/cancel", post(cancel_subscription))
-        .route("/apps/{app}/subscriptions/{id}/renew", post(renew_subscription))
-        .route("/apps/{app}/earnings", get(earnings))
-        .route("/apps/{app}/payouts", get(payouts).post(request_payout))
-        .route("/apps/{app}/payouts/quote", get(payout_quote))
-        .route("/apps/{app}/payout-details", get(get_payout_details).put(set_payout_details))
-        .route("/apps/{app}/webhook", get(get_webhook).put(set_webhook).delete(remove_webhook))
-        .route("/apps/{app}/webhook/test", post(test_webhook))
-        .route("/apps/{app}/deliveries", get(deliveries))
-        .route("/apps/{app}/deliveries/{id}/replay", post(replay))
-        .route("/apps/{app}/analytics", get(analytics))
-        .route("/apps/{app}/org-funds", get(org_funds))
-        .route("/apps/{app}/org-funds/{org}/charge", post(charge_org_fund))
+        .route("/v1/apps", get(my_apps))
+        .route("/v1/apps/{app}/seller", get(get_seller))
+        .route("/v1/apps/{app}/seller/request", post(request_access))
+        .route("/v1/apps/{app}/seller/agreement", post(accept_agreement))
+        .route("/v1/apps/{app}/seller/checkout-style", put(set_style))
+        .route("/v1/apps/{app}/products", get(products).post(create_product))
+        .route("/v1/apps/{app}/products/{id}", patch(update_product))
+        .route("/v1/apps/{app}/checkouts", get(checkouts).post(create_checkout))
+        .route("/v1/apps/{app}/checkouts/{id}", get(get_checkout))
+        .route("/v1/apps/{app}/payments", get(payments))
+        .route("/v1/apps/{app}/payments/{id}", get(payment))
+        .route("/v1/apps/{app}/payments/{id}/refund", post(refund))
+        .route("/v1/apps/{app}/refunds", get(refunds))
+        .route("/v1/apps/{app}/customers", get(customers))
+        .route("/v1/apps/{app}/customers/{account}", get(customer))
+        .route("/v1/apps/{app}/subscriptions", get(subscriptions))
+        .route("/v1/apps/{app}/subscriptions/{id}/cancel", post(cancel_subscription))
+        .route("/v1/apps/{app}/subscriptions/{id}/renew", post(renew_subscription))
+        .route("/v1/apps/{app}/earnings", get(earnings))
+        .route("/v1/apps/{app}/payouts", get(payouts).post(request_payout))
+        .route("/v1/apps/{app}/payouts/quote", get(payout_quote))
+        .route("/v1/apps/{app}/payout-details", get(get_payout_details).put(set_payout_details))
+        .route("/v1/apps/{app}/webhook", get(get_webhook).put(set_webhook).delete(remove_webhook))
+        .route("/v1/apps/{app}/webhook/test", post(test_webhook))
+        .route("/v1/apps/{app}/deliveries", get(deliveries))
+        .route("/v1/apps/{app}/deliveries/{id}/replay", post(replay))
+        .route("/v1/apps/{app}/analytics", get(analytics))
+        .route("/v1/apps/{app}/org-funds", get(org_funds))
+        .route("/v1/apps/{app}/org-funds/{org}/charge", post(charge_org_fund))
 }
 
 pub struct Caller {
@@ -682,11 +682,11 @@ async fn test_webhook(State(app): State<App>, h: HeaderMap, Path(app_id): Path<S
     let c = caller(&app, &h, &app_id, mode_param(&q)).await?;
     let mut tx = app.db.begin().await?;
     if !is_demo(&app_id) && !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM webhooks WHERE app_id=$1 AND mode=$2)").bind(&app_id).bind(&c.mode).fetch_one(&mut *tx).await? {
-        return Err(Error::new(409, "no_webhook", format!("'{app_id}' has no webhook in {} mode, so there is nowhere to send a ping.", c.mode)).hint("Set one with PUT /apps/{app}/webhook."));
+        return Err(Error::new(409, "no_webhook", format!("'{app_id}' has no webhook in {} mode, so there is nowhere to send a ping.", c.mode)).hint("Set one with PUT /v1/apps/{app}/webhook."));
     }
     notify::webhook(&mut tx, &app_id, &c.mode, "ping", json!({"message":"Silicon Payments can reach this webhook."})).await?;
     tx.commit().await?;
-    Ok(Json(json!({"queued":true,"see":"GET /apps/{app}/deliveries"})))
+    Ok(Json(json!({"queued":true,"see":"GET /v1/apps/{app}/deliveries"})))
 }
 async fn deliveries(State(app): State<App>, h: HeaderMap, Path(app_id): Path<String>, Query(q): Q) -> Result<Json<Value>> {
     let c = caller(&app, &h, &app_id, mode_param(&q)).await?;

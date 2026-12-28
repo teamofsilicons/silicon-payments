@@ -57,8 +57,8 @@ impl Endpoints {
 /// it stays as it was saved, and is turned into today's here, whenever a saved profile or a list of people is read.
 pub fn photos(mut read: Value) -> Value {
     for field in ["pfp_url", "holder_pfp"] {
-        if let Some(path) = read[field].as_str().and_then(|url| url.strip_prefix(ACCOUNTS)).and_then(|path| path.strip_prefix("/v1/photos/")) {
-            read[field] = Value::String(format!("{ACCOUNTS_BACKEND}/photos/{path}"));
+        if let Some(path) = read[field].as_str().and_then(|url| url.strip_prefix(ACCOUNTS)).filter(|path| path.starts_with("/v1/photos/")) {
+            read[field] = Value::String(format!("{ACCOUNTS_BACKEND}{path}"));
         }
     }
     read
@@ -126,7 +126,7 @@ mod tests {
     fn a_saved_photo_is_read_at_todays_address() {
         use serde_json::json;
         let old = json!({"id":"c:asha","pfp_url":"https://accounts.teamofsilicons.com/v1/photos/a.png","holder_pfp":"https://accounts.teamofsilicons.com/v1/photos/b.png"});
-        assert_eq!(photos(old), json!({"id":"c:asha","pfp_url":"https://backend.accounts.teamofsilicons.com/photos/a.png","holder_pfp":"https://backend.accounts.teamofsilicons.com/photos/b.png"}));
+        assert_eq!(photos(old), json!({"id":"c:asha","pfp_url":"https://backend.accounts.teamofsilicons.com/v1/photos/a.png","holder_pfp":"https://backend.accounts.teamofsilicons.com/v1/photos/b.png"}));
         for same in [json!({"pfp_url":"https://accounts.teamofsilicons.com.evil.example/v1/photos/a.png"}), json!({"pfp_url":"https://backend.accounts.teamofsilicons.com/v1/photos/a.png"}), json!({"pfp_url":null}), json!({"pfp_url":""})] {
             assert_eq!(photos(same.clone())["pfp_url"], same["pfp_url"]);
         }

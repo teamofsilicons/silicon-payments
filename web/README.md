@@ -8,7 +8,7 @@ The site at payments.teamofsilicons.com: balance, budgets, requests, checkout, t
 
 ## How it works
 
-`src/main.tsx` is the start. It asks `/api/me` who is signed in, then picks a page by the address:
+`src/main.tsx` is the start. It asks `/api/v1/me` who is signed in, then picks a page by the address:
 
 | Address | File |
 |---|---|
@@ -21,11 +21,11 @@ The site at payments.teamofsilicons.com: balance, budgets, requests, checkout, t
 | `/admin` | `src/admin.tsx` |
 | `/docs`, `/terms`, `/privacy`, `/refunds`, `/shipping`, `/contact` | `src/docs.tsx`, from the Markdown files in [`docs/`](../docs) |
 
-`src/api.ts` makes every call, always to this site's own address, under `/api/`. It adds an idempotency key to each change and turns errors into `ApiError`. The sign-in is a cookie that page code cannot read.
+`src/api.ts` makes every call, always to this site's own address, under `/api/v1/`. It adds an idempotency key to each change and turns errors into `ApiError`. The sign-in is a cookie that page code cannot read.
 
 `src/razorpay.ts` opens Razorpay's checkout window. What that window reports is not believed until the backend has confirmed it with Razorpay.
 
-`server/site.ts` answers those calls. It passes `/api/*` and the two sign-in addresses, `/auth/start` and `/auth/callback`, on to the Payments server with only this site's own cookies, and answers 404 to anything else. On Vercel it is one function, `api/site.ts`, and `vercel.json` says which addresses reach it. Every other address opens `index.html`. So the browser only talks to one address, and the sign-in never leaves its cookie.
+`server/site.ts` answers those calls. It passes `/api/v1/*` and the two sign-in addresses, `/auth/start` and `/auth/callback`, on to the Payments server with only this site's own cookies, and answers 404 to anything else. On Vercel it is one function, `api/site.ts`, and `vercel.json` says which addresses reach it. Every other address opens `index.html`. So the browser only talks to one address, and the sign-in never leaves its cookie.
 
 ## Run and test it
 
@@ -47,6 +47,6 @@ In the backend. The browser keeps only the choice between live and test mode.
 
 ## Things that surprise people
 
-- The site has no API for others. `/*` here answers 404 and names the real address.
+- The site has no API for others. `/v1/*` here answers 404 and names the real address.
 - `scripts/razorpay_standin.py` also uses port 8861. Do not run it together with `pnpm dev`.
 - A change in `docs/` changes this site too.

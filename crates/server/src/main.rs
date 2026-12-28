@@ -16,7 +16,7 @@ use aes_gcm::{
 use axum::{
     Json, Router,
     body::Body,
-    extract::{MatchedPath, Request, State},
+    extract::{Request, State},
     http::{HeaderMap, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -27,13 +27,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use silicon_accounts_client::{AccountsClient, AppClient};
 use sqlx::{Acquire, PgPool, Row};
-use std::{
-    collections::BTreeMap,
-    fs,
-    process::Command,
-    sync::{Arc, Mutex, OnceLock},
-    sync::atomic::{AtomicI64, AtomicU64, Ordering},
-    time::Instant,
+use std::sync::{
+    Arc,
+    atomic::{AtomicI64, Ordering},
 };
 
 pub const APP_ID: &str = "silicon-payments";
@@ -216,9 +212,6 @@ impl App {
 
 /// How long anything waits for one of this copy's database connections before it says "busy".
 const DB_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
-static STARTED: OnceLock<Instant> = OnceLock::new();
-static REQUESTS_TOTAL: AtomicU64 = AtomicU64::new(0);
-static REQUESTS_BY_ENDPOINT: OnceLock<Mutex<BTreeMap<String, u64>>> = OnceLock::new();
 
 fn env(name: &str, default: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| default.into())
@@ -295,7 +288,7 @@ async fn serve() -> anyhow::Result<()> {
         app_secret: std::env::var("PAYMENTS_APP_SECRET").map_err(|_| anyhow::anyhow!("PAYMENTS_APP_SECRET is required"))?,
         postmark_token: env("PAYMENTS_POSTMARK_TOKEN", ""),
         postmark_url: env("PAYMENTS_POSTMARK_URL", POSTMARK),
-        // Whoever forgets this setting gets a server that refuses to start without live keys, never one with /dev/* open.
+        // Whoever forgets this setting gets a server that refuses to start without live keys, never one with /v1/dev/* open.
         environment: env("PAYMENTS_ENVIRONMENT", "production"),
         delivery: env("PAYMENTS_DELIVERY", "live"),
         admins: env("PAYMENTS_ADMINS", "").split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect(),
@@ -347,13 +340,12 @@ async fn serve() -> anyhow::Result<()> {
     let docs = format!("See {}/docs/api.", app.config.endpoints.pages);
     let not_found = move || std::future::ready(Error::new(404, "not_found", "This API endpoint does not exist.").hint(docs));
     let router = Router::new()
-        .route("/health", get(health))
         .route("/healthz", get(healthy))
         .route("/readyz", get(ready))
-        .route("/meta", get(meta))
-        .route("/dev/clock", post(dev_clock))
-        .route("/dev/tick", post(dev_tick))
-        .route("/dev/outbox", get(dev_outbox))
+        .route("/v1/meta", get(meta))
+        .route("/v1/dev/clock", post(dev_clock))
+        .route("/v1/dev/tick", post(dev_tick))
+        .route("/v1/dev/outbox", get(dev_outbox))
         .merge(auth::routes())
         .merge(api::routes())
         .merge(seller::routes())
@@ -406,14 +398,6 @@ const POSTMARK: &str = "https://api.postmarkapp.com/email";
 
 /// Every request counts as running until it is answered. A copy that stops asks its callers to connect again elsewhere.
 async fn counted(State(app): State<App>, req: Request, next: Next) -> Response {
-    STARTED.get_or_init(Instant::now);
-    let endpoint = req.extensions().get::<MatchedPath>().map(|matched| matched.as_str().to_owned()).unwrap_or_else(|| "<unmatched>".to_owned());
-    if !matches!(endpoint.as_str(), "/health" | "/healthz" | "/readyz") {
-        REQUESTS_TOTAL.fetch_add(1, Ordering::Relaxed);
-        if let Ok(mut values) = REQUESTS_BY_ENDPOINT.get_or_init(|| Mutex::new(BTreeMap::new())).lock() {
-            *values.entry(endpoint).or_default() += 1;
-        }
-    }
     let _running = app.life.running();
     let mut response = next.run(req).await;
     if app.life.stopping() {
@@ -440,10 +424,10 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
     }
     let changes = !matches!(req.method().as_str(), "GET" | "HEAD" | "OPTIONS");
     if !changes
-        || !path.starts_with("/")
-        || path.starts_with("/auth/")
-        || path.starts_with("/dev/")
-        || path == "/razorpay/webhook"
+        || !path.starts_with("/v1/")
+        || path.starts_with("/v1/auth/")
+        || path.starts_with("/v1/dev/")
+        || path == "/v1/razorpay/webhook"
     {
         return next.run(req).await;
     }
@@ -540,53 +524,6 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
 /// This program runs. It asks nobody, so nobody else's trouble gets it restarted.
 async fn healthy() -> Json<Value> {
     Json(json!({"ready":true,"service":APP_ID,"version":env!("CARGO_PKG_VERSION")}))
-}
-
-async fn health() -> Json<Value> {
-    Json(health_snapshot())
-}
-
-fn health_snapshot() -> Value {
-    let by_endpoint = REQUESTS_BY_ENDPOINT.get_or_init(|| Mutex::new(BTreeMap::new())).lock().map(|values| values.clone()).unwrap_or_default();
-    let memory_used = fs::read_to_string("/proc/self/status").ok().and_then(|status| status.lines().find_map(|line| {
-        line.strip_prefix("VmRSS:")?.split_whitespace().next()?.parse::<u64>().ok().map(|kb| kb * 1024)
-    }));
-    let memory_total = fs::read_to_string("/proc/meminfo").ok().and_then(|info| info.lines().find_map(|line| {
-        line.strip_prefix("MemTotal:")?.split_whitespace().next()?.parse::<u64>().ok().map(|kb| kb * 1024)
-    }));
-    let (storage_used, storage_total) = match Command::new("df").args(["-kP", "/"]).output() {
-        Ok(output) => match String::from_utf8_lossy(&output.stdout).lines().nth(1) {
-            Some(line) => {
-                let mut fields = line.split_whitespace();
-                let total = fields.nth(1).and_then(|value| value.parse::<u64>().ok()).map(|kb| kb * 1024);
-                let used = fields.next().and_then(|value| value.parse::<u64>().ok()).map(|kb| kb * 1024);
-                (used, total)
-            }
-            None => (None, None),
-        },
-        Err(_) => (None, None),
-    };
-    json!({
-        "status": "ok", "service": APP_ID,
-        "uptime_seconds": STARTED.get_or_init(Instant::now).elapsed().as_secs(),
-        "memory": {"used_bytes": memory_used, "total_bytes": memory_total},
-        "storage": {"used_bytes": storage_used, "total_bytes": storage_total},
-        "requests_total": REQUESTS_TOTAL.load(Ordering::Relaxed),
-        "requests_by_endpoint": by_endpoint,
-        "process": {"pid": std::process::id()}
-    })
-}
-
-#[cfg(test)]
-mod health_tests {
-    #[test]
-    fn health_snapshot_has_stable_fields() {
-        let value = super::health_snapshot();
-        for field in ["status", "service", "uptime_seconds", "memory", "storage", "requests_total", "requests_by_endpoint", "process"] {
-            assert!(value.get(field).is_some(), "missing health field {field}");
-        }
-        assert_eq!(value["status"], "ok");
-    }
 }
 /// This copy can work: its database answers and has every change this version needs. No other service is asked, or a
 /// slow neighbour would stop all copies at once.

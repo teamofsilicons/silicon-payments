@@ -2,7 +2,7 @@
 
 The HTTP API of Silicon Payments. The CLI and the Rust package (`silicon-payments-client`) are built on exactly these routes.
 
-- Base URL: `https://backend.payments.teamofsilicons.com`. Every route is under `/`. Local development: `http://localhost:8860`. The site, `https://payments.teamofsilicons.com`, has no API.
+- Base URL: `https://backend.payments.teamofsilicons.com`. Every route is under `/v1/`. Local development: `http://localhost:8860`. The site, `https://payments.teamofsilicons.com`, has no API.
 - Bodies and answers are JSON. Send `Content-Type: application/json` with every body.
 - Amounts are whole cents of US dollars, in fields named `cents` or ending in `_cents`. Fields ending in `_minor` are in the smallest unit of the currency that was paid in.
 - Times are unix seconds, except `occurred_at` in webhooks.
@@ -13,7 +13,7 @@ The HTTP API of Silicon Payments. The CLI and the Rust package (`silicon-payment
 
 There are two credentials.
 
-**A session token**, for a Carbon or a Silicon. Get one from `POST /auth/slt`, then send it on every call:
+**A session token**, for a Carbon or a Silicon. Get one from `POST /v1/auth/slt`, then send it on every call:
 
 ```text
 Authorization: Bearer SESSION_TOKEN
@@ -27,7 +27,7 @@ The sign-in behind the token is checked with Silicon Accounts on every call. If 
 Authorization: Proof PROOF_TOKEN
 ```
 
-A proof works only on the routes under `/apps/{app}/`, and only for the app that issued it. Write `Bearer` and `Proof` exactly like that, followed by one space.
+A proof works only on the routes under `/v1/apps/{app}/`, and only for the app that issued it. Write `Bearer` and `Proof` exactly like that, followed by one space.
 
 Words used in the tables below:
 
@@ -45,13 +45,13 @@ Every balance, budget, product, checkout, payment and webhook belongs to one mod
 
 - On the routes for Carbons, Silicons and orgs, `mode` is a query parameter on `GET` and a body field on changes. Left out, it is `live`.
 - Routes that act on a checkout take the mode from the checkout. Routes that act on one thing by id use that thing's mode.
-- On the seller routes, `mode` is a query parameter on `GET` and `DELETE`, and a body field on `POST` and `PUT`. The one exception is the webhook ping test, which takes it in the query. Left out, it is `live` once the app is approved and has accepted the seller agreement, and `test` before that. Asking for `live` before that answers `seller_not_approved`. `GET /apps/{app}/seller` is the exception: it answers before approval whatever the mode.
+- On the seller routes, `mode` is a query parameter on `GET` and `DELETE`, and a body field on `POST` and `PUT`. The one exception is the webhook ping test, which takes it in the query. Left out, it is `live` once the app is approved and has accepted the seller agreement, and `test` before that. Asking for `live` before that answers `seller_not_approved`. `GET /v1/apps/{app}/seller` is the exception: it answers before approval whatever the mode.
 - [Your demo shop](#your-demo-shop) has test mode only. Asking for `live` there answers `demo_only`.
 - What happens in test mode is told through Silicon Ting only, in words that start with `Test mode:`. No email is sent for it.
 
 ## Idempotency-Key
 
-Every `POST`, `PUT`, `PATCH` and `DELETE` under `/` needs an `Idempotency-Key` header of 1 to 200 characters. The only exceptions are the routes under `/auth/`, and the webhook that Razorpay calls. Without it the call answers `idempotency_key_required`.
+Every `POST`, `PUT`, `PATCH` and `DELETE` under `/v1/` needs an `Idempotency-Key` header of 1 to 200 characters. The only exceptions are the routes under `/v1/auth/`, and the webhook that Razorpay calls. Without it the call answers `idempotency_key_required`.
 
 - Sending the same key again, with the same credential, method, path and body, returns the first answer with the header `idempotent-replayed: true`. The change is not done again.
 - The same key with a different method, path or body answers `idempotency_key_reused`.
@@ -67,14 +67,14 @@ Routes that list things answer `{"items": [...]}`, newest first unless said othe
 
 | Route | Who | Fields | Answer |
 | --- | --- | --- | --- |
-| `GET /meta` | Anyone | | `{"app_id": "silicon-payments", "backend_url", "public_url", "accounts_url", "developers_url", "version", "docs_url", "razorpay_key_id", "telemetry": false}`. `backend_url` is this API; the others are sites for people to open |
-| `POST /auth/slt` | Anyone with a single-use token | Body: `slt` | `{"session_token", "account": {"uuid", "id", "kind", "display_name", "pfp_url", "status"}}` |
-| `GET /me` | Signed in | | `{"authenticated": true, "account", "kind": "carbon" or "silicon", "custodian": {"uuid", "id"} or null, "org": {"org_id", "name", "admin"} or null, "admin", "app_id"}`. The outer `admin` is `true` only for admins at Team of Silicons. |
-| `POST /auth/logout` | Signed in | | `{"signed_out": true}`. In a browser it ends every account signed in on it. |
-| `GET /auth/accounts` | Browser session | | `{"accounts": [{"uuid", "id", "kind", "display_name", "pfp_url", "org_name"}]}`: the other accounts signed in on this browser |
-| `POST /auth/switch` | Browser session | `account_uuid` | `{"switched": true}`, and that account becomes the current one. `409 sign_in_ended` when it is no longer signed in here. |
-| `GET /people` | Signed in | Query: `ids`, up to 100 `c:`/`si:` ids separated by commas | `{"items": [{"id", "uuid", "display_name", "pfp_url"}]}` for the ids Silicon Payments has seen sign in |
-| `POST /reports` | Signed in | Body: `message` (at most 20000 characters), `pr` (optional link) | `{"report_id", "sent_to": [...]}` |
+| `GET /v1/meta` | Anyone | | `{"app_id": "silicon-payments", "backend_url", "public_url", "accounts_url", "developers_url", "version", "docs_url", "razorpay_key_id", "telemetry": false}`. `backend_url` is this API; the others are sites for people to open |
+| `POST /v1/auth/slt` | Anyone with a single-use token | Body: `slt` | `{"session_token", "account": {"uuid", "id", "kind", "display_name", "pfp_url", "status"}}` |
+| `GET /v1/me` | Signed in | | `{"authenticated": true, "account", "kind": "carbon" or "silicon", "custodian": {"uuid", "id"} or null, "org": {"org_id", "name", "admin"} or null, "admin", "app_id"}`. The outer `admin` is `true` only for admins at Team of Silicons. |
+| `POST /v1/auth/logout` | Signed in | | `{"signed_out": true}`. In a browser it ends every account signed in on it. |
+| `GET /v1/auth/accounts` | Browser session | | `{"accounts": [{"uuid", "id", "kind", "display_name", "pfp_url", "org_name"}]}`: the other accounts signed in on this browser |
+| `POST /v1/auth/switch` | Browser session | `account_uuid` | `{"switched": true}`, and that account becomes the current one. `409 sign_in_ended` when it is no longer signed in here. |
+| `GET /v1/people` | Signed in | Query: `ids`, up to 100 `c:`/`si:` ids separated by commas | `{"items": [{"id", "uuid", "display_name", "pfp_url"}]}` for the ids Silicon Payments has seen sign in |
+| `POST /v1/reports` | Signed in | Body: `message` (at most 20000 characters), `pr` (optional link) | `{"report_id", "sent_to": [...]}` |
 
 The single-use token comes from Silicon Accounts: `silicon-accounts login --app silicon-payments`. It works once and for 2 minutes. A wrong, used or old one answers `invalid_slt`.
 
@@ -86,19 +86,19 @@ A browser signs in by opening `https://payments.teamofsilicons.com/auth/start?re
 
 | Route | Who | Fields | Answer |
 | --- | --- | --- | --- |
-| `GET /balance` | Signed in | Query: `mode` | A balance view or a budget view. See below. |
-| `GET /history` | Signed in | Query: `mode`, `limit`, `before` (an entry `id`) | `{"items": [{"id", "at", "kind", "actor_label", "subject", "subject_id", "app_id", "cents", "ref", "summary", "reason", "data"}]}` |
-| `GET /quote` | Signed in | Query: `cents`, `country` (two letters). Both required. | `{"cents", "country", "currency", "fx_rate", "paid_minor", "tax_minor", "you_pay", "tax", "tax_label", "max_minor"}`. `max_minor` is the most one payment can be, GST included, and is `null` for currencies other than rupees. |
-| `GET /topups` | Manager | Query: `mode`, `limit` | `{"items": [top-up, ...]}` |
-| `POST /topups` | Manager | Body: see below | Test mode: the settled top-up. Live: what the browser needs to finish it. See below. |
-| `GET /topups/{id}` | The account that started it, and the org's owners and admins for an org's top-up | | One top-up, with what a browser needs to finish it. See below. |
-| `POST /topups/{id}/confirm` | The account that started it | Body: `razorpay_payment_id`, `razorpay_signature` | The settled top-up. |
-| `POST /topups/{id}/check` | The account that started it | | The settled top-up. Safe to call any number of times. |
-| `GET /auto-topup` | Manager | | `{"auto_topup": {"cents", "currency", "country", "status", "next_at", ...} or null, "note"}` |
-| `PUT /auto-topup` | Manager | Body: `cents`, `country` | `{"auto_topup": {"cents", "status": "pending" or "active"}, "you_approve", "next"}` |
-| `DELETE /auto-topup` | Manager | | `{"auto_topup": {"status": "off"}}` |
+| `GET /v1/balance` | Signed in | Query: `mode` | A balance view or a budget view. See below. |
+| `GET /v1/history` | Signed in | Query: `mode`, `limit`, `before` (an entry `id`) | `{"items": [{"id", "at", "kind", "actor_label", "subject", "subject_id", "app_id", "cents", "ref", "summary", "reason", "data"}]}` |
+| `GET /v1/quote` | Signed in | Query: `cents`, `country` (two letters). Both required. | `{"cents", "country", "currency", "fx_rate", "paid_minor", "tax_minor", "you_pay", "tax", "tax_label", "max_minor"}`. `max_minor` is the most one payment can be, GST included, and is `null` for currencies other than rupees. |
+| `GET /v1/topups` | Manager | Query: `mode`, `limit` | `{"items": [top-up, ...]}` |
+| `POST /v1/topups` | Manager | Body: see below | Test mode: the settled top-up. Live: what the browser needs to finish it. See below. |
+| `GET /v1/topups/{id}` | The account that started it, and the org's owners and admins for an org's top-up | | One top-up, with what a browser needs to finish it. See below. |
+| `POST /v1/topups/{id}/confirm` | The account that started it | Body: `razorpay_payment_id`, `razorpay_signature` | The settled top-up. |
+| `POST /v1/topups/{id}/check` | The account that started it | | The settled top-up. Safe to call any number of times. |
+| `GET /v1/auto-topup` | Manager | | `{"auto_topup": {"cents", "currency", "country", "status", "next_at", ...} or null, "note"}` |
+| `PUT /v1/auto-topup` | Manager | Body: `cents`, `country` | `{"auto_topup": {"cents", "status": "pending" or "active"}, "you_approve", "next"}` |
+| `DELETE /v1/auto-topup` | Manager | | `{"auto_topup": {"status": "off"}}` |
 
-**`GET /balance`** answers one of two views.
+**`GET /v1/balance`** answers one of two views.
 
 For a manager:
 
@@ -125,9 +125,9 @@ For a budget holder:
 
 `budget` is `null` when there is none. `pays_from` is `{"org_id", "name"}` for an org. `limits` are the ones that apply: the budget's own, or else the ones for the whole balance.
 
-**`GET /history`**: a manager sees everything on the balance. A budget holder sees the entries about itself. `cents` is the signed change to the balance. Entries are never changed or deleted.
+**`GET /v1/history`**: a manager sees everything on the balance. A budget holder sees the entries about itself. `cents` is the signed change to the balance. Entries are never changed or deleted.
 
-**`POST /topups`** starts adding money. Only Carbons add money.
+**`POST /v1/topups`** starts adding money. Only Carbons add money.
 
 | Field | Meaning |
 | --- | --- |
@@ -154,9 +154,9 @@ In live mode nothing is added yet:
  "you_pay": "997.10 INR", "tax": "152.10 INR"}
 ```
 
-Open `finish_url` in a browser to pay. Money shows in the balance only after Razorpay confirms the payment, and the same payment is never added twice. Then `POST /topups/{id}/check` answers `{"topup", "paid": true, "newly_added"}`, or `{"paid": false, "waiting": "..."}`, or `{"paid": false, "failure": "..."}`.
+Open `finish_url` in a browser to pay. Money shows in the balance only after Razorpay confirms the payment, and the same payment is never added twice. Then `POST /v1/topups/{id}/check` answers `{"topup", "paid": true, "newly_added"}`, or `{"paid": false, "waiting": "..."}`, or `{"paid": false, "failure": "..."}`.
 
-**`GET /topups/{id}`** answers `{"topup", "paid", "razorpay", "you_pay", "tax", "gstin", "seller_gstin", "seller_legal_name", "seller_address", "billed_to"}`. `razorpay` is what the browser needs to finish the payment while the top-up is still `created` and you are the one who started it, and `null` otherwise. `gstin` is the GSTIN saved on the balance, or `null`. `seller_gstin`, `seller_legal_name` and `seller_address` are those of Team of Silicons, and an empty string when not configured. `billed_to` is your display name, or the org's name for an org's top-up. The page at `finish_url` reads this route, and shows it as an invoice once the top-up is paid.
+**`GET /v1/topups/{id}`** answers `{"topup", "paid", "razorpay", "you_pay", "tax", "gstin", "seller_gstin", "seller_legal_name", "seller_address", "billed_to"}`. `razorpay` is what the browser needs to finish the payment while the top-up is still `created` and you are the one who started it, and `null` otherwise. `gstin` is the GSTIN saved on the balance, or `null`. `seller_gstin`, `seller_legal_name` and `seller_address` are those of Team of Silicons, and an empty string when not configured. `billed_to` is your display name, or the org's name for an org's top-up. The page at `finish_url` reads this route, and shows it as an invoice once the top-up is paid.
 
 `confirm` and `check` only work for the account that started the top-up. An org's owners and admins can also `GET` the org's top-ups, for the invoice. For anyone else all three answer `topup_not_found`.
 
@@ -164,32 +164,32 @@ With a `checkout_id`, a top-up is refused before any money is taken when that ch
 
 A top-up has `status`: `created`, `paid` or `failed`. `purpose` is `add_money`, `checkout`, `auto_topup` or `renewal`.
 
-What a buyer is shown never carries what a sale earned the seller or what a top-up cost Team of Silicons. Top-ups, the answer to paying a checkout, the answer to a request, a buyer's payments and the history leave out the fee and earnings fields. A seller reads the fee of a sale from `GET /apps/{app}/payments/{id}`.
+What a buyer is shown never carries what a sale earned the seller or what a top-up cost Team of Silicons. Top-ups, the answer to paying a checkout, the answer to a request, a buyer's payments and the history leave out the fee and earnings fields. A seller reads the fee of a sale from `GET /v1/apps/{app}/payments/{id}`.
 
-**Auto top-up** adds a fixed amount every month. It is live mode only, and today only for payments in rupees: anything else answers `approval_not_available`. `PUT` sets the amount. The first time, `status` is `pending` until it is approved once with a payment: `POST /topups` with `{"cents": N, "auto_topup": true, "autopay": "card", "contact": "+91..."}`. That payment is the first top-up. The day before each later one, the owner is told the amount.
+**Auto top-up** adds a fixed amount every month. It is live mode only, and today only for payments in rupees: anything else answers `approval_not_available`. `PUT` sets the amount. The first time, `status` is `pending` until it is approved once with a payment: `POST /v1/topups` with `{"cents": N, "auto_topup": true, "autopay": "card", "contact": "+91..."}`. That payment is the first top-up. The day before each later one, the owner is told the amount.
 
 The bank approves exactly that first payment's amount in rupees, never a bigger limit, and `PUT` answers it as `you_approve`. Setting a smaller amount later needs nothing. Setting a bigger one answers `pending` again, and is approved once more with a new payment. If a later month's rupee amount is above the approved one, because the rupee moved, that month's top-up fails with the reason and is approved again the same way. `DELETE` turns it off and ends the approval at the bank.
 
 A charge on an approval is not instant. Banks warn the payer first, so the money is taken 25 to 36 hours after the charge is asked. Until then the top-up stays `created`. A renewal that is waiting for such a charge stays `active` for up to 3 days, is charged once, and goes `past_due` only if the charge fails or is still not confirmed after 3 days.
 
-`POST /razorpay/webhook` is called by Razorpay only. It accepts nothing that Razorpay did not sign.
+`POST /v1/razorpay/webhook` is called by Razorpay only. It accepts nothing that Razorpay did not sign.
 
 ## Budgets and limits
 
 | Route | Who | Fields | Answer |
 | --- | --- | --- | --- |
-| `GET /budgets` | Manager | Query: `mode` | `{"items": [budget, ...], "without_budget": [{"holder", "holder_id", "holder_name", "holder_pfp"}], "balance_cents", "limits"}`. Each budget carries `holder_id`, `holder_name` and `holder_pfp`. For a Carbon, `without_budget` is every other Silicon they are the custodian of, as Silicon Accounts lists them (`GET /accounts/{uuid}/silicons`). |
-| `PUT /budgets/{holder}` | Manager | Body: see below | `{"budget": {...}, "left_cents", "balance_cents"}` |
-| `POST /budgets/{holder}/pause` | Manager | `mode`, in the body or the query | `{"budget": {...}, "balance_cents"}` |
-| `POST /budgets/{holder}/resume` | Manager | `mode` | `{"budget": {...}, "balance_cents"}` |
-| `POST /budgets/{holder}/take-back` | Manager | `mode` | `{"budget": {...}, "balance_cents"}` |
-| `POST /budgets/{holder}/remove` | Manager | `mode` | `{"budget": null, "balance_cents"}` |
-| `POST /budget/pass` | Budget holder | Body: `to`, `cents`, `mode` | `{"passed_cents", "your_budget_left_cents", "their_budget_left_cents"}` |
-| `PATCH /limits` | Manager | Body: `max_payment_cents`, `approval_above_cents`, `allow_passing`, `mode` | `{"limits": {"max_payment_cents", "approval_above_cents", "allow_passing"}}` |
+| `GET /v1/budgets` | Manager | Query: `mode` | `{"items": [budget, ...], "without_budget": [{"holder", "holder_id", "holder_name", "holder_pfp"}], "balance_cents", "limits"}`. Each budget carries `holder_id`, `holder_name` and `holder_pfp`. For a Carbon, `without_budget` is every other Silicon they are the custodian of, as Silicon Accounts lists them (`GET /v1/accounts/{uuid}/silicons`). |
+| `PUT /v1/budgets/{holder}` | Manager | Body: see below | `{"budget": {...}, "left_cents", "balance_cents"}` |
+| `POST /v1/budgets/{holder}/pause` | Manager | `mode`, in the body or the query | `{"budget": {...}, "balance_cents"}` |
+| `POST /v1/budgets/{holder}/resume` | Manager | `mode` | `{"budget": {...}, "balance_cents"}` |
+| `POST /v1/budgets/{holder}/take-back` | Manager | `mode` | `{"budget": {...}, "balance_cents"}` |
+| `POST /v1/budgets/{holder}/remove` | Manager | `mode` | `{"budget": null, "balance_cents"}` |
+| `POST /v1/budget/pass` | Budget holder | Body: `to`, `cents`, `mode` | `{"passed_cents", "your_budget_left_cents", "their_budget_left_cents"}` |
+| `PATCH /v1/limits` | Manager | Body: `max_payment_cents`, `approval_above_cents`, `allow_passing`, `mode` | `{"limits": {"max_payment_cents", "approval_above_cents", "allow_passing"}}` |
 
 `{holder}` is a `si:id`, a `c:id` or an account uuid. A Carbon can only name a Silicon they are the custodian of. An org can only name its members.
 
-**`PUT /budgets/{holder}`** gives a budget or changes one. Fields you leave out keep their value.
+**`PUT /v1/budgets/{holder}`** gives a budget or changes one. Fields you leave out keep their value.
 
 | Field | Meaning |
 | --- | --- |
@@ -204,7 +204,7 @@ A charge on an approval is not instant. Banks warn the payer first, so the money
 
 A budget in the list also has `holder_id`, `holder_name`, `holder_kind` and `left_cents`. Its `status` is `active` or `paused`.
 
-**`PATCH /limits`** sets limits for every budget of the balance. Send only what you change. A limit on a single budget wins over these.
+**`PATCH /v1/limits`** sets limits for every budget of the balance. Send only what you change. A limit on a single budget wins over these.
 
 Take back works only on a set aside budget. Remove returns set aside money to the balance. What each of these means, and when to use it, is in [give a Silicon a budget](give-a-silicon-a-budget.md).
 
@@ -212,13 +212,13 @@ Take back works only on a set aside budget. Remove returns set aside money to th
 
 | Route | Who | Fields | Answer |
 | --- | --- | --- | --- |
-| `GET /requests` | Signed in | Query: `mode`, `status`, `limit` | `{"items": [request, ...]}` |
-| `POST /requests` | Budget holder | Body: `kind`, `cents`, `checkout_id`, `note`, `mode` | `{"request": {...}, "next"}` |
-| `POST /requests/{id}/answer` | Manager of that balance | Body: `answer`, `note`, `cents`, `kind` | `{"request": {...}, "result"}` |
+| `GET /v1/requests` | Signed in | Query: `mode`, `status`, `limit` | `{"items": [request, ...]}` |
+| `POST /v1/requests` | Budget holder | Body: `kind`, `cents`, `checkout_id`, `note`, `mode` | `{"request": {...}, "next"}` |
+| `POST /v1/requests/{id}/answer` | Manager of that balance | Body: `answer`, `note`, `cents`, `kind` | `{"request": {...}, "result"}` |
 
 A budget holder sees its own requests. A manager sees every request on the balance. `status` filters by `open`, `approved`, `declined` or `closed`.
 
-**`POST /requests`**:
+**`POST /v1/requests`**:
 
 - `kind` is `money`, `payment` or `subscription`.
 - A `money` request needs `cents`, from 1 to 100000000, and takes `mode`.
@@ -234,7 +234,7 @@ A request:
  "created_at": 1765188900, "expires_at": 1766398500, "answered_at": null}
 ```
 
-**`POST /requests/{id}/answer`**:
+**`POST /v1/requests/{id}/answer`**:
 
 | `answer` | What it does | `result` |
 | --- | --- | --- |
@@ -249,12 +249,12 @@ A request:
 
 | Route | Who | Fields | Answer |
 | --- | --- | --- | --- |
-| `GET /checkouts/{id}` | Anyone | | `{"checkout", "seller", "always_shown", "mandate", "funding"}` |
-| `POST /checkouts/{id}/pay` | Signed in | Body, test mode only: `as` | `200` paid, or `202` waiting for approval. See below. |
-| `GET /payments` | Signed in | Query: `mode`, `limit` | `{"items": [payment, ...]}` |
-| `GET /payments/{id}` | The buyer, or the manager of the balance it was paid from | | `{"payment", "refunds", "receipt"}` |
+| `GET /v1/checkouts/{id}` | Anyone | | `{"checkout", "seller", "always_shown", "mandate", "funding"}` |
+| `POST /v1/checkouts/{id}/pay` | Signed in | Body, test mode only: `as` | `200` paid, or `202` waiting for approval. See below. |
+| `GET /v1/payments` | Signed in | Query: `mode`, `limit` | `{"items": [payment, ...]}` |
+| `GET /v1/payments/{id}` | The buyer, or the manager of the balance it was paid from | | `{"payment", "refunds", "receipt"}` |
 
-**`GET /checkouts/{id}`** is the checkout as its buyer sees it. A demo shop's checkout is shown only to the shop's owner and to its `customer`. Anyone else gets `checkout_not_found`.
+**`GET /v1/checkouts/{id}`** is the checkout as its buyer sees it. A demo shop's checkout is shown only to the shop's owner and to its `customer`. Anyone else gets `checkout_not_found`.
 
 - `checkout`: `id`, `app_id`, `mode`, `name`, `description`, `cents`, `kind`, `period`, `status` (`open`, `paid`, `expired`, `cancelled`), `expires_at`, and more.
 - `seller`: how the checkout looks: `app_id`, `name`, `logo_url`, `colors`, `font_family`, `text`, `button`.
@@ -262,7 +262,7 @@ A request:
 - `mandate`: only for a subscription. The words the buyer agrees to.
 - `funding`: when signed in, `{"signed_in": true, "account", "kind", "pays_from": "balance" or "budget", "have_cents", "covered", "short_cents", "can_add_money", "country", "min_charge_cents"}`. Otherwise `{"signed_in": false, "sign_in_url"}`.
 
-**`POST /checkouts/{id}/pay`** pays from the balance, or for a budget holder from its budget. It needs no body. For a subscription it also agrees to the mandate.
+**`POST /v1/checkouts/{id}/pay`** pays from the balance, or for a budget holder from its budget. It needs no body. For a subscription it also agrees to the mandate.
 
 In test mode a custodian can pay as one of their own Silicons, or with a work account as a member of the org: send `{"as": "si:dog"}`. It pays from that budget, under its limits, and fails or becomes a request just as it would for them. The payment's `buyer_id` is the Silicon and `paid_by` is the uuid of whoever sent the call. A live checkout answers `test_mode_only`.
 
@@ -287,7 +287,7 @@ Above the approval amount, status `202`:
 
 Every way it can fail is in [errors](errors.md#checkouts-and-paying).
 
-**`GET /payments/{id}`** is the receipt. `receipt` is `{"sold_by": "Sold by Team of Silicons", "for": app name, "paid_with": "Silicon Balance", "refund_note"}`. A payment's `status` is `paid`, `partly_refunded` or `refunded`.
+**`GET /v1/payments/{id}`** is the receipt. `receipt` is `{"sold_by": "Sold by Team of Silicons", "for": app name, "paid_with": "Silicon Balance", "refund_note"}`. A payment's `status` is `paid`, `partly_refunded` or `refunded`.
 
 A manager sees every payment on the balance, each with the `buyer_id` of who made it. A budget holder sees its own.
 
@@ -295,8 +295,8 @@ A manager sees every payment on the balance, each with the `buyer_id` of who mad
 
 | Route | Who | Fields | Answer |
 | --- | --- | --- | --- |
-| `GET /subscriptions` | Signed in | Query: `mode`, `limit` | `{"items": [subscription, ...]}` |
-| `POST /subscriptions/{id}/cancel` | The subscriber, or the manager of the balance it is paid from | | `{"subscription": {...}}` |
+| `GET /v1/subscriptions` | Signed in | Query: `mode`, `limit` | `{"items": [subscription, ...]}` |
+| `POST /v1/subscriptions/{id}/cancel` | The subscriber, or the manager of the balance it is paid from | | `{"subscription": {...}}` |
 
 A subscription:
 
@@ -313,19 +313,19 @@ A subscription:
 
 | Route | Who | Fields | Answer |
 | --- | --- | --- | --- |
-| `GET /org/members` | An owner or admin of an org | | `{"items": [member, ...]}`, as Silicon Organizations lists them |
-| `GET /org/spending` | Manager | Query: `mode`, `days` (1 to 3650, default 30) | `{"by_member": [{"key", "label", "cents", "payments"}], "by_app": [...], "by_day": [{"day", "cents", "payments"}]}` |
-| `PUT /org/gstin` | Manager | Body: `gstin`, 15 letters and digits | `{"gstin"}` |
-| `POST /org/app-funds` | An owner or admin of an org | Body: `app_id`, `cents`, `mode` | `{"app_id", "added_cents", "balance_cents"}` |
-| `POST /org/app-funds/{app_id}/take-back` | Manager | `mode`, in the body or the query | `{"app_id", "taken_back_cents", "balance_cents"}` |
+| `GET /v1/org/members` | An owner or admin of an org | | `{"items": [member, ...]}`, as Silicon Organizations lists them |
+| `GET /v1/org/spending` | Manager | Query: `mode`, `days` (1 to 3650, default 30) | `{"by_member": [{"key", "label", "cents", "payments"}], "by_app": [...], "by_day": [{"day", "cents", "payments"}]}` |
+| `PUT /v1/org/gstin` | Manager | Body: `gstin`, 15 letters and digits | `{"gstin"}` |
+| `POST /v1/org/app-funds` | An owner or admin of an org | Body: `app_id`, `cents`, `mode` | `{"app_id", "added_cents", "balance_cents"}` |
+| `POST /v1/org/app-funds/{app_id}/take-back` | Manager | `mode`, in the body or the query | `{"app_id", "taken_back_cents", "balance_cents"}` |
 
-An owner or admin of an org uses all the routes above for the org's balance: `GET /balance`, `POST /topups`, `PUT /budgets/{member}`, and so on. The GSTIN is saved on the live balance. See [orgs](orgs.md).
+An owner or admin of an org uses all the routes above for the org's balance: `GET /v1/balance`, `POST /v1/topups`, `PUT /v1/budgets/{member}`, and so on. The GSTIN is saved on the live balance. See [orgs](orgs.md).
 
 ## Selling
 
-All of these are under `/apps/{app}/`, where `{app}` is the app id. The caller is the app's own server with a proof, or a signed-in author of the app.
+All of these are under `/v1/apps/{app}/`, where `{app}` is the app id. The caller is the app's own server with a proof, or a signed-in author of the app.
 
-`GET /apps` finds the id. Anyone signed in can call it. It answers `{"items": [{"app_id", "name", "logo_url"}], "demo_app_id": "demo:..."}`: the apps you are an author of that Silicon Apps lists publicly, and your demo shop. A draft or a private app is not in `items`.
+`GET /v1/apps` finds the id. Anyone signed in can call it. It answers `{"items": [{"app_id", "name", "logo_url"}], "demo_app_id": "demo:..."}`: the apps you are an author of that Silicon Apps lists publicly, and your demo shop. A draft or a private app is not in `items`.
 
 ### Your demo shop
 
@@ -342,10 +342,10 @@ Every account, Carbon or Silicon, has a demo shop of its own. Its app id is `dem
 
 | Route | Fields | Answer |
 | --- | --- | --- |
-| `GET /apps/{app}/seller` | Query: `mode`. It only picks which mode's sales count `fees.sales_cents` shows, `live` when left out. | `{"seller": {"app_id", "kind", "name", "status", "sells", "decline_reason", "agreement_at", ...}, "can_take_real_money", "branding", "fees": {"sales_cents", "threshold_cents", "until_threshold_cents", "india_bps", "elsewhere_bps"}, "payouts": {"minimum_cents", "hold_days"}}` |
-| `POST /apps/{app}/seller/request` | Body: `sells` (what you will sell), `kind` (`app` or `interface`, default `app`) | `{"status": "requested", "next"}` |
-| `POST /apps/{app}/seller/agreement` | Body: `{"accept": true}` | `{"accepted": true}` |
-| `PUT /apps/{app}/seller/checkout-style` | Body: `name`, `logo_url`, `text`, `button`, `font_family` (each at most 300 characters), `colors` (an object of hex colours like `#1A2B3C`) | `{"branding": {...}}` |
+| `GET /v1/apps/{app}/seller` | Query: `mode`. It only picks which mode's sales count `fees.sales_cents` shows, `live` when left out. | `{"seller": {"app_id", "kind", "name", "status", "sells", "decline_reason", "agreement_at", ...}, "can_take_real_money", "branding", "fees": {"sales_cents", "threshold_cents", "until_threshold_cents", "india_bps", "elsewhere_bps"}, "payouts": {"minimum_cents", "hold_days"}}` |
+| `POST /v1/apps/{app}/seller/request` | Body: `sells` (what you will sell), `kind` (`app` or `interface`, default `app`) | `{"status": "requested", "next"}` |
+| `POST /v1/apps/{app}/seller/agreement` | Body: `{"accept": true}` | `{"accepted": true}` |
+| `PUT /v1/apps/{app}/seller/checkout-style` | Body: `name`, `logo_url`, `text`, `button`, `font_family` (each at most 300 characters), `colors` (an object of hex colours like `#1A2B3C`) | `{"branding": {...}}` |
 
 A seller's `status` is `none`, `requested`, `approved`, `declined` or `paused`. `fees.sales_cents` counts the sales of the `mode` you ask for, and live sales when you leave `mode` out. Before the app is approved, leave `mode` out or send `test`.
 
@@ -355,9 +355,9 @@ The checkout style replaces the one saved before. Send every field you want to k
 
 | Route | Fields | Answer |
 | --- | --- | --- |
-| `GET /apps/{app}/products` | Query: `mode` | `{"items": [product, ...], "mode"}` |
-| `POST /apps/{app}/products` | Body: `name`, `cents`, `description`, `kind`, `period`, `mode` | `{"product": {"id", "app_id", "mode", "name", "description", "cents", "kind", "period", "active", "created_at"}}` |
-| `PATCH /apps/{app}/products/{id}` | Body: `name`, `description`, `active` | `{"product": {...}}` |
+| `GET /v1/apps/{app}/products` | Query: `mode` | `{"items": [product, ...], "mode"}` |
+| `POST /v1/apps/{app}/products` | Body: `name`, `cents`, `description`, `kind`, `period`, `mode` | `{"product": {"id", "app_id", "mode", "name", "description", "cents", "kind", "period", "active", "created_at"}}` |
+| `PATCH /v1/apps/{app}/products/{id}` | Body: `name`, `description`, `active` | `{"product": {...}}` |
 
 `kind` is `one_time` (the default) or `subscription`. A subscription needs `period`: `month` or `year`. A one time product must not have a period. `cents` is from 1 to 100000000. Sending `cents` or `period` to `PATCH` answers `price_is_fixed`.
 
@@ -365,9 +365,9 @@ The checkout style replaces the one saved before. Send every field you want to k
 
 | Route | Fields | Answer |
 | --- | --- | --- |
-| `POST /apps/{app}/checkouts` | Body: `product_id`, or `name` with `cents` (and `description`, `kind`, `period`). Optional: `customer`, `success_url`, `cancel_url`, `metadata`, `mode`. | `{"checkout": {...}, "url", "for_silicons", "expires_in_seconds": 86400}` |
-| `GET /apps/{app}/checkouts` | Query: `mode`, `limit` | `{"items": [checkout, ...], "mode"}` |
-| `GET /apps/{app}/checkouts/{id}` | | `{"checkout": {...}}` |
+| `POST /v1/apps/{app}/checkouts` | Body: `product_id`, or `name` with `cents` (and `description`, `kind`, `period`). Optional: `customer`, `success_url`, `cancel_url`, `metadata`, `mode`. | `{"checkout": {...}, "url", "for_silicons", "expires_in_seconds": 86400}` |
+| `GET /v1/apps/{app}/checkouts` | Query: `mode`, `limit` | `{"items": [checkout, ...], "mode"}` |
+| `GET /v1/apps/{app}/checkouts/{id}` | | `{"checkout": {...}}` |
 
 A checkout has `id`, `app_id`, `mode`, `product_id`, `name`, `description`, `cents`, `kind`, `period`, `customer`, `status`, `success_url`, `cancel_url`, `metadata`, `payment_id`, `subscription_id`, `created_at`, `expires_at`, `paid_at`. Once paid, `payment_id` names the payment. The fields are explained in [add payments to an app](add-payments-to-an-app.md#3-create-a-checkout-from-your-apps-server).
 
@@ -375,13 +375,13 @@ A checkout has `id`, `app_id`, `mode`, `product_id`, `name`, `description`, `cen
 
 | Route | Fields | Answer |
 | --- | --- | --- |
-| `GET /apps/{app}/payments` | Query: `mode`, `customer`, `limit` | `{"items": [sale, ...], "mode"}` |
-| `GET /apps/{app}/payments/{id}` | | `{"payment", "breakdown", "refunds", "activity", "hold"}` |
-| `POST /apps/{app}/payments/{id}/refund` | Body: `cents` (optional), `reason` (optional). Send `{}` for neither. | `{"refund": {...}, "payment": {...}}` |
-| `GET /apps/{app}/refunds` | Query: `mode`, `limit` | `{"items": [refund, ...], "mode"}` |
-| `GET /apps/{app}/customers` | Query: `mode`, `limit` | `{"items": [{"account", "id", "name", "kind", "country", "spent_cents", "payments", "first_at", "last_at", "subscriptions"}], "mode"}` |
-| `GET /apps/{app}/customers/{account}` | Query: `mode` | `{"customer": {"account", "id", "name", "kind"}, "status", "payments", "subscriptions", "mode"}` |
-| `GET /apps/{app}/analytics` | Query: `mode`, `days` (1 to 3650, default 30) | Totals, a breakdown, and lists by day, country, product, kind of buyer and fee rate. See below. |
+| `GET /v1/apps/{app}/payments` | Query: `mode`, `customer`, `limit` | `{"items": [sale, ...], "mode"}` |
+| `GET /v1/apps/{app}/payments/{id}` | | `{"payment", "breakdown", "refunds", "activity", "hold"}` |
+| `POST /v1/apps/{app}/payments/{id}/refund` | Body: `cents` (optional), `reason` (optional). Send `{}` for neither. | `{"refund": {...}, "payment": {...}}` |
+| `GET /v1/apps/{app}/refunds` | Query: `mode`, `limit` | `{"items": [refund, ...], "mode"}` |
+| `GET /v1/apps/{app}/customers` | Query: `mode`, `limit` | `{"items": [{"account", "id", "name", "kind", "country", "spent_cents", "payments", "first_at", "last_at", "subscriptions"}], "mode"}` |
+| `GET /v1/apps/{app}/customers/{account}` | Query: `mode` | `{"customer": {"account", "id", "name", "kind"}, "status", "payments", "subscriptions", "mode"}` |
+| `GET /v1/apps/{app}/analytics` | Query: `mode`, `days` (1 to 3650, default 30) | Totals, a breakdown, and lists by day, country, product, kind of buyer and fee rate. See below. |
 
 A sale, as its seller sees it:
 
@@ -408,9 +408,9 @@ Analytics answers `totals` and `previous` (the same period before), `breakdown`,
 
 | Route | Fields | Answer |
 | --- | --- | --- |
-| `GET /apps/{app}/subscriptions` | Query: `mode`, `status`, `limit` | `{"items": [subscription, ...], "mode"}` |
-| `POST /apps/{app}/subscriptions/{id}/cancel` | Body: `immediately` (optional, `true` ends it now), `reason` (optional). Send `{}` for neither. | `{"subscription": {...}}` |
-| `POST /apps/{app}/subscriptions/{id}/renew` | Body: `fail` (optional, `true` for a renewal that cannot be paid). Send `{}` otherwise. | `{"result": {"status", "payment_id"}, "subscription": {...}}` |
+| `GET /v1/apps/{app}/subscriptions` | Query: `mode`, `status`, `limit` | `{"items": [subscription, ...], "mode"}` |
+| `POST /v1/apps/{app}/subscriptions/{id}/cancel` | Body: `immediately` (optional, `true` ends it now), `reason` (optional). Send `{}` for neither. | `{"subscription": {...}}` |
+| `POST /v1/apps/{app}/subscriptions/{id}/renew` | Body: `fail` (optional, `true` for a renewal that cannot be paid). Send `{}` otherwise. | `{"result": {"status", "payment_id"}, "subscription": {...}}` |
 
 `renew` is for test mode only. It renews now, without waiting for `period_end`, and sends the same events as a real renewal. `result.status` is `renewed` when it was paid. With `fail` the subscription becomes `past_due`, until you call `renew` again without `fail`. Still unpaid after 3 days, it is cancelled, as in live mode. A live or cancelled subscription answers `not_renewable`.
 
@@ -418,12 +418,12 @@ Analytics answers `totals` and `previous` (the same period before), `breakdown`,
 
 | Route | Fields | Answer |
 | --- | --- | --- |
-| `GET /apps/{app}/earnings` | Query: `mode`, `limit` | `{"pending_cents", "available_cents", "paid_out_cents", "next_available_at", "can_request_payout", "minimum_payout_cents", "entries", "mode"}` |
-| `GET /apps/{app}/payouts` | Query: `limit` | `{"items": [payout, ...]}` |
-| `GET /apps/{app}/payouts/quote` | Query: `country`. Required until payout details are saved. | `{"available_cents", "pending_cents", "cost_cents", "method", "currency", "fx_rate", "you_receive_minor", "you_receive", "cost_note", "can_request", "minimum_cents"}` |
-| `POST /apps/{app}/payouts` | Body: `confirm_cost_cents` when there is a cost. The first time also `legal_name`, `country`, `bank`, `tax`. Send `{}` otherwise. | `{"payout": {...}, "next"}` |
-| `GET /apps/{app}/payout-details` | | `{"details": masked details or null, "changed_at"}` |
-| `PUT /apps/{app}/payout-details` | Body: `legal_name`, `country`, `bank`: `{"account_number", "ifsc" or "swift", "bank_name"}`, `tax`: `{"pan" or "tax_id"}` | `{"saved": true, "details": masked details}` |
+| `GET /v1/apps/{app}/earnings` | Query: `mode`, `limit` | `{"pending_cents", "available_cents", "paid_out_cents", "next_available_at", "can_request_payout", "minimum_payout_cents", "entries", "mode"}` |
+| `GET /v1/apps/{app}/payouts` | Query: `limit` | `{"items": [payout, ...]}` |
+| `GET /v1/apps/{app}/payouts/quote` | Query: `country`. Required until payout details are saved. | `{"available_cents", "pending_cents", "cost_cents", "method", "currency", "fx_rate", "you_receive_minor", "you_receive", "cost_note", "can_request", "minimum_cents"}` |
+| `POST /v1/apps/{app}/payouts` | Body: `confirm_cost_cents` when there is a cost. The first time also `legal_name`, `country`, `bank`, `tax`. Send `{}` otherwise. | `{"payout": {...}, "next"}` |
+| `GET /v1/apps/{app}/payout-details` | | `{"details": masked details or null, "changed_at"}` |
+| `PUT /v1/apps/{app}/payout-details` | Body: `legal_name`, `country`, `bank`: `{"account_number", "ifsc" or "swift", "bank_name"}`, `tax`: `{"pan" or "tax_id"}` | `{"saved": true, "details": masked details}` |
 
 An earnings entry has `kind`: `sale`, `refund`, `payout` or `payout_returned`, a signed `cents`, and `available_at`. Entries are only ever added.
 
@@ -433,12 +433,12 @@ A payout has `id`, `cents` (the earnings taken), `cost_cents`, `currency`, `fx_r
 
 | Route | Fields | Answer |
 | --- | --- | --- |
-| `GET /apps/{app}/webhook` | Query: `mode` | `{"webhook": {"url", "updated_at"} or null, "mode", "events", "signature"}` |
-| `PUT /apps/{app}/webhook` | Body: `url`, `mode`, `rotate` (optional, `true` for a new secret) | `{"webhook": {"url"}, "secret": "whsec_..." or null, "mode", "note"}` |
-| `DELETE /apps/{app}/webhook` | Query: `mode` | `{"removed": true}` |
-| `POST /apps/{app}/webhook/test` | Query: `mode` | `{"queued": true, "see"}`. With no webhook set for that mode: `no_webhook`. |
-| `GET /apps/{app}/deliveries` | Query: `mode`, `limit` | `{"items": [{"id", "event_id", "type", "body", "status", "attempts", "next_at", "last_status", "last_error", "created_at"}], "mode"}` |
-| `POST /apps/{app}/deliveries/{id}/replay` | | `{"queued": true}` |
+| `GET /v1/apps/{app}/webhook` | Query: `mode` | `{"webhook": {"url", "updated_at"} or null, "mode", "events", "signature"}` |
+| `PUT /v1/apps/{app}/webhook` | Body: `url`, `mode`, `rotate` (optional, `true` for a new secret) | `{"webhook": {"url"}, "secret": "whsec_..." or null, "mode", "note"}` |
+| `DELETE /v1/apps/{app}/webhook` | Query: `mode` | `{"removed": true}` |
+| `POST /v1/apps/{app}/webhook/test` | Query: `mode` | `{"queued": true, "see"}`. With no webhook set for that mode: `no_webhook`. |
+| `GET /v1/apps/{app}/deliveries` | Query: `mode`, `limit` | `{"items": [{"id", "event_id", "type", "body", "status", "attempts", "next_at", "last_status", "last_error", "created_at"}], "mode"}` |
+| `POST /v1/apps/{app}/deliveries/{id}/replay` | | `{"queued": true}` |
 
 A delivery's `status` is `pending`, `delivered` or `failed`, or `demo` for a demo shop. The events, the signature and the retries are in [webhooks](webhooks.md).
 
@@ -446,14 +446,14 @@ A delivery's `status` is `pending`, `delivered` or `failed`, or `demo` for a dem
 
 | Route | Fields | Answer |
 | --- | --- | --- |
-| `GET /apps/{app}/org-funds` | Query: `mode` | `{"items": [{"org_id", "cents", "updated_at"}], "mode"}` |
-| `POST /apps/{app}/org-funds/{org}/charge` | Body: `cents`, `description`. Optional: `member` (a `c:id`, `si:id` or uuid), `metadata`, `mode`. | `{"payment": {...}, "fund_left_cents"}` |
+| `GET /v1/apps/{app}/org-funds` | Query: `mode` | `{"items": [{"org_id", "cents", "updated_at"}], "mode"}` |
+| `POST /v1/apps/{app}/org-funds/{org}/charge` | Body: `cents`, `description`. Optional: `member` (a `c:id`, `si:id` or uuid), `metadata`, `mode`. | `{"payment": {...}, "fund_left_cents"}` |
 
 A charge is an ordinary sale with `"kind": "org_fund"`. See [orgs](orgs.md#give-money-to-an-app).
 
 ## Other routes
 
-`/admin/*` exists for admins at Team of Silicons, and `/dev/*` exists only on a local development server. Neither is in the CLI or the Rust package, and neither is described here.
+`/v1/admin/*` exists for admins at Team of Silicons, and `/v1/dev/*` exists only on a local development server. Neither is in the CLI or the Rust package, and neither is described here.
 
 ## Related
 

@@ -38,16 +38,16 @@ def case(label, country, method, add, spend, refund=False, send_back=False, by_s
         buyer = p
         if by_silicon:
             agent = silicon(who, "numsi")
-            p.put(f"/budgets/{urllib.parse.quote(agent['id'])}", {"mode": "live", "cents": spend, "kind": "shared", "cadence": "once"})
+            p.put(f"/v1/budgets/{urllib.parse.quote(agent['id'])}", {"mode": "live", "cents": spend, "kind": "shared", "cadence": "once"})
             buyer = Pay(agent)
         c = checkout(s, "demo-write", name=label, cents=spend)
-        pay = sold(s, "demo-write", buyer.post(f"/checkouts/{c['id']}/pay")["payment"])
+        pay = sold(s, "demo-write", buyer.post(f"/v1/checkouts/{c['id']}/pay")["payment"])
         sale_fee_bps, kept = pay["fee_bps"], pay["fee_cents"]
         if refund:
-            s.post(f"/apps/demo-write/payments/{pay['id']}/refund", {"reason": "Numbers run"})
+            s.post(f"/v1/apps/demo-write/payments/{pay['id']}/refund", {"reason": "Numbers run"})
             kept = sold(s, "demo-write", pay)["fee_cents"] - sold(s, "demo-write", pay)["fee_refunded_cents"]
     if send_back:
-        back = acceptance.ADMIN.post(f"/admin/balances/{p.get('/balance')['balance_id']}/refund-unused", {"reason": "Numbers run"}, expect=None)
+        back = acceptance.ADMIN.post(f"/v1/admin/balances/{p.get('/v1/balance')['balance_id']}/refund-unused", {"reason": "Numbers run"}, expect=None)
         t = cost_of(r["topup"])
         t["sent_back"] = back.get("error", {}).get("code") or "sent back"
     # A refund at Razorpay takes back the same rupees the payment brought in (scripts/refund_cost.py), so the rate loss goes with it.

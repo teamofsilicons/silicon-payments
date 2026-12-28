@@ -138,7 +138,7 @@ def stop_api():
 
 def start_directory():
     """The stand-in for Silicon Organizations and Silicon Apps (scripts/mock_directory.py)."""
-    if endpoint(f"http://localhost:{DIRECTORY}/apps/x/authors"):
+    if endpoint(f"http://localhost:{DIRECTORY}/v1/apps/x/authors"):
         return
     subprocess.Popen([sys.executable, str(ROOT / "scripts/mock_directory.py"), str(DIRECTORY)], cwd=ROOT,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -193,7 +193,7 @@ def main():
         print(json.dumps({k: v for k, v in api_env().items() if k.startswith(("PAYMENTS_", "RAZORPAY_", "SILICON_"))}))
     else:
         for name, url in [("Accounts API", f"http://localhost:{ACCOUNTS_API}/readyz"),
-                          ("Accounts site", f"http://localhost:{ACCOUNTS_SITE}/meta"),
+                          ("Accounts site", f"http://localhost:{ACCOUNTS_SITE}/v1/meta"),
                           ("Payments", f"http://localhost:{API}/readyz"),
                           ("Payments site", f"http://localhost:{SITE}/")]:
             print(f"{name}: {'ready' if endpoint(url) else 'not ready'} ({url})")

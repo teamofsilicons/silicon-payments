@@ -11,21 +11,21 @@ assert one.ready() and standin.ready(path="/control/counts")
 # ------------------------------------------------------------------ everything a pass of the timed work would act on
 rita = one.sign_in("rita")
 TOPUP, SAVED = {"cents": 10_700, "country": "IN"}, {}  # SAVED: answers kept for an Idempotency-Key
-SAVED["topup"] = one.post("/topups", TOPUP, token=rita.token, key="practice-topup")
+SAVED["topup"] = one.post("/v1/topups", TOPUP, token=rita.token, key="practice-topup")
 started = SAVED["topup"].body
 assert confirm(one, rita, started["topup"]["id"], standin.pay(started["razorpay"]["order_id"], "captured")).body["paid"] is True
-one.get("/apps/shop/seller", proof="shop")
+one.get("/v1/apps/shop/seller", proof="shop")
 sql("UPDATE sellers SET status='approved',agreement_at=1 WHERE app_id='shop'")
-SECRET = one.call("PUT", "/apps/shop/webhook", {"url": "http://standin:9000/seller/hook"}, proof="shop").body["secret"]
-assert one.call("PUT", "/apps/rival/webhook", {"url": "http://standin:9000/seller/hook"}, proof="rival").status == 200
-big = one.post("/apps/shop/checkouts", {"name": "Setup", "cents": 10_000}, proof="shop").body["checkout"]["id"]
-assert one.post(f"/checkouts/{big}/pay", token=rita.token).status == 200
+SECRET = one.call("PUT", "/v1/apps/shop/webhook", {"url": "http://standin:9000/seller/hook"}, proof="shop").body["secret"]
+assert one.call("PUT", "/v1/apps/rival/webhook", {"url": "http://standin:9000/seller/hook"}, proof="rival").status == 200
+big = one.post("/v1/apps/shop/checkouts", {"name": "Setup", "cents": 10_000}, proof="shop").body["checkout"]["id"]
+assert one.post(f"/v1/checkouts/{big}/pay", token=rita.token).status == 200
 DETAILS = {"legal_name": "Shop LLP", "country": "IN", "bank": {"account_number": "000111222333", "ifsc": "TEST0000001"}, "tax": {"pan": "ABCDE1234F"}}
-SAVED["details"] = one.call("PUT", "/apps/shop/payout-details", DETAILS, proof="shop", key="practice-details")
+SAVED["details"] = one.call("PUT", "/v1/apps/shop/payout-details", DETAILS, proof="shop", key="practice-details")
 sql("SET session_replication_role=replica; UPDATE earnings SET available_at=1")
-assert one.post("/apps/shop/payouts", proof="shop").status == 200
-bought, forgotten = (one.post("/apps/shop/checkouts", {"name": "Pro", "cents": 700, "kind": "subscription", "period": "month"}, proof="shop").body["checkout"]["id"] for _ in "ab")
-assert one.post(f"/checkouts/{bought}/pay", token=rita.token).status == 200
+assert one.post("/v1/apps/shop/payouts", proof="shop").status == 200
+bought, forgotten = (one.post("/v1/apps/shop/checkouts", {"name": "Pro", "cents": 700, "kind": "subscription", "period": "month"}, proof="shop").body["checkout"]["id"] for _ in "ab")
+assert one.post(f"/v1/checkouts/{bought}/pay", token=rita.token).status == 200
 one.get("/auth/start")
 NOW = "extract(epoch FROM now())::bigint"
 sql(f"UPDATE subscriptions SET period_end={NOW}-5,rzp_customer_id='cust_x',rzp_token_id='token_x',mandate_currency='INR',mandate_max_minor=10000000;"

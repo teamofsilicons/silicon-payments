@@ -94,7 +94,7 @@ const payLabel = (seller: Seller, item: Item) => seller.button || (item.period ?
 type Done = { added: number; before: number | null; left?: number | null; request?: string };
 
 export function Checkout({ id, me, settled }: { id: string; me: Me | null; settled: boolean }) {
-  const load = useLoad<any>(settled ? `/checkouts/${id}` : null);
+  const load = useLoad<any>(settled ? `/v1/checkouts/${id}` : null);
   const seller: Seller | undefined = load.data?.seller;
   const family = seller?.font_family;
   // The app's font, when it is one Google serves. The page still works without it.
@@ -126,7 +126,7 @@ function Pay({ id, me, data, demo, reload }: { id: string; me: Me | null; data: 
   const c = data.checkout, seller: Seller = data.seller, f = data.funding;
   // In test mode a custodian can buy as one of their Silicons, to see its budget at work.
   const as = me && c.mode === "test" && c.customer && c.customer !== me.account.uuid ? (c.customer as string) : null;
-  const budgets = useLoad<any>(as ? "/budgets?mode=test" : null);
+  const budgets = useLoad<any>(as ? "/v1/budgets?mode=test" : null);
   const budget = budgets.data?.items.find((b: any) => b.holder === as);
   const silicon = budget ?? budgets.data?.without_budget.find((b: any) => b.holder === as);
   // Known before anything is added: money that can't pay here would stay in the wrong balance.
@@ -201,7 +201,7 @@ function Pay({ id, me, data, demo, reload }: { id: string; me: Me | null; data: 
 
   const pay = (body?: object) =>
     act(async () => {
-      const result = await api<any>(`/checkouts/${id}/pay`, "POST", body).catch(reason => {
+      const result = await api<any>(`/v1/checkouts/${id}/pay`, "POST", body).catch(reason => {
         // The balance may have been spent since the page opened: read it again, so what is missing can be added here.
         reload();
         throw reason;
@@ -249,7 +249,7 @@ function Pay({ id, me, data, demo, reload }: { id: string; me: Me | null; data: 
         <Sum have={f.have_cents} price={c.cents} purse="Your budget" />
         <Problem error={error} />
         <Button variant="primary" size="lg" loading={busy} onClick={() => act(async () => {
-          await api("/requests", "POST", { kind: c.kind === "subscription" ? "subscription" : "payment", checkout_id: id });
+          await api("/v1/requests", "POST", { kind: c.kind === "subscription" ? "subscription" : "payment", checkout_id: id });
           setDone({ added: 0, before: null, request: "Your custodian was asked. You hear the answer through Silicon Ting." });
         })}>Ask My Custodian to Pay</Button>
       </>
@@ -279,7 +279,7 @@ function Short({ id, c, f, seller, heading, mandate, onPaid, reload }: { id: str
   const addAndPay = () =>
     act(async () => {
       const mandates = renew ? { autopay: method, contact: phone } : {};
-      const started = await api<Started & { failure?: string }>("/topups", "POST", { cents: adding, country: where, checkout_id: id, mode: c.mode, ...mandates, ...(test && card === "declined" ? { test_card: "declined" } : {}) }).catch(reason => {
+      const started = await api<Started & { failure?: string }>("/v1/topups", "POST", { cents: adding, country: where, checkout_id: id, mode: c.mode, ...mandates, ...(test && card === "declined" ? { test_card: "declined" } : {}) }).catch(reason => {
         // The balance may have changed since the page opened, and with it what is missing.
         reload();
         throw reason;

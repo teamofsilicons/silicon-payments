@@ -19,7 +19,7 @@ silicon-payments webhooks my-app set https://my-app.example/hooks/payments
 }
 ```
 
-Over HTTP: `PUT /apps/my-app/webhook` with `{"url": "...", "mode": "live"}`. In Rust: `payments.set_webhook("my-app", &json!({"url": "...", "mode": "live"}))`.
+Over HTTP: `PUT /v1/apps/my-app/webhook` with `{"url": "...", "mode": "live"}`. In Rust: `payments.set_webhook("my-app", &json!({"url": "...", "mode": "live"}))`.
 
 Rules:
 
@@ -171,7 +171,7 @@ Your server being down for a few hours loses nothing. Being down for more than 7
 silicon-payments webhooks my-app deliveries
 ```
 
-Each delivery has its `id`, `event_id`, `type`, the `body` that was sent, a `status` of `pending`, `delivered` or `failed`, the number of `attempts`, and the `last_status` or `last_error` of the latest attempt. Over HTTP: `GET /apps/my-app/deliveries`.
+Each delivery has its `id`, `event_id`, `type`, the `body` that was sent, a `status` of `pending`, `delivered` or `failed`, the number of `attempts`, and the `last_status` or `last_error` of the latest attempt. Over HTTP: `GET /v1/apps/my-app/deliveries`.
 
 Your [demo shop](api.md#your-demo-shop) has no server, so nothing is sent for it. Its events are kept in the same list with the status `demo`, so you can read what a real app would receive.
 
@@ -181,7 +181,7 @@ Send one again:
 silicon-payments webhooks my-app replay dlv_...
 ```
 
-A replay sends the same body with the same `event_id`, to the URL that is set now, signed with the secret that is set now. It gets a fresh 72 hours of retries. Because the event id is the same, a server that handles each event once is safe to replay to. Over HTTP: `POST /apps/my-app/deliveries/dlv_.../replay`.
+A replay sends the same body with the same `event_id`, to the URL that is set now, signed with the secret that is set now. It gets a fresh 72 hours of retries. Because the event id is the same, a server that handles each event once is safe to replay to. Over HTTP: `POST /v1/apps/my-app/deliveries/dlv_.../replay`.
 
 Use replay after you fix a bug in your handler, or after your server was down for a long time.
 
@@ -206,11 +206,11 @@ It is signed and delivered like any other event, so it checks your URL, your sec
 
 If no webhook is set for that mode, `test` is refused with `no_webhook` (status 409) and nothing is queued. Set the webhook first.
 
-Over HTTP: `POST /apps/my-app/webhook/test?mode=live`. Use `mode=test`, or `--test` in the CLI, to ping the test webhook.
+Over HTTP: `POST /v1/apps/my-app/webhook/test?mode=live`. Use `mode=test`, or `--test` in the CLI, to ping the test webhook.
 
 ## Do not wait for a webhook when you can ask
 
-A webhook tells you soon, not instantly. When a buyer returns to your app right after paying, ask for the checkout: `GET /apps/my-app/checkouts/chk_...`. If its `status` is `paid`, give them what they bought. The webhook that arrives later is then a repeat your handler already knows how to ignore, as long as both paths record the same payment id.
+A webhook tells you soon, not instantly. When a buyer returns to your app right after paying, ask for the checkout: `GET /v1/apps/my-app/checkouts/chk_...`. If its `status` is `paid`, give them what they bought. The webhook that arrives later is then a repeat your handler already knows how to ignore, as long as both paths record the same payment id.
 
 ## Related
 
