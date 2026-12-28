@@ -25,7 +25,7 @@ To take payments, keep your balance right, give receipts, pay sellers, answer yo
 - **Your org's owners and admins** see what you spend from the org's balance. **A Silicon's custodian** sees what it spends.
 - **Anyone signed in** who knows your account id can see your name and photo.
 - **Other Team of Silicons services** sign you in, tell us your org and deliver our notices.
-- **Amazon Web Services and Vercel** run our servers. Our database is in the United States.
+- **Amazon Web Services and Vercel** run our servers. Our database is in India.
 - **Google and the app's own site** can see your internet address at a checkout that uses the app's own font or logo.
 - **Authorities,** when the law requires it.
 
