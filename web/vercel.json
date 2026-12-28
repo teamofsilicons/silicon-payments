@@ -2,17 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": { "deploymentEnabled": { "next/pods": false } },
   "framework": "vite",
-  "regions": ["bom1"],
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm exec vite build",
   "outputDirectory": "dist",
-  "functions": { "api/site.ts": { "maxDuration": 120 } },
   "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }, { "key": "X-Content-Type-Options", "value": "nosniff" }] }],
+  "redirects": [
+    { "source": "/auth/:step(start|callback)", "destination": "https://backend.payments.teamofsilicons.com/v1/auth/:step", "statusCode": 307 }
+  ],
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/site?sitePath=/api/$1" },
-    { "source": "/auth/(.*)", "destination": "/api/site?sitePath=/auth/$1" },
-    { "source": "/v1/(.*)", "destination": "/api/site" },
-    { "source": "/(healthz|readyz)", "destination": "/api/site" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!(?:api|auth|v1|assets)/|(?:health|healthz|readyz)$).*)", "destination": "/index.html" }
   ]
 }

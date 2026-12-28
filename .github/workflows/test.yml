@@ -169,3 +169,6 @@ jobs:
       - name: Check the types and build
         working-directory: web
         run: pnpm build
+      - name: Where each address goes on Vercel
+        working-directory: web
+        run: pnpm test

@@ -15,7 +15,7 @@ import { ToastStack, ToastStackProvider, useToastStack } from "@teamofsilicons/s
 import "allo-font/allo.css";
 import "@teamofsilicons/silicon-ui/styles.css";
 import "./styles.css";
-import { CHANGED, api, navigate, setMode, signIn, useLinks, useLoad, useMode, usePath, type Mode } from "./api";
+import { CHANGED, api, navigate, setMode, signIn, signInUrl, switchAccount, useLinks, useLoad, useMode, usePath, type Mode } from "./api";
 import { AddMoney, Budgets, FinishTopUp, History, Org, PaymentPage, Payments, Requests, Subscriptions } from "./account";
 import { Admin } from "./admin";
 import { Checkout } from "./checkout";
@@ -35,8 +35,7 @@ export type Me = {
   admin: boolean;
 };
 
-/** Silicon Accounts' account chooser: it lists the person's own and work accounts. */
-const ADD_ACCOUNT = "/auth/start?prompt=select_account";
+const ADD_ACCOUNT = signInUrl("/", true);
 
 /** Whether the page shows pretend money: a demo always does, and what admins decide about is always real. */
 const pretend = (path: string, mode: Mode) => /^\/(sell\/)?demo(\/|$)/.test(path) || (mode === "test" && !/^\/admin(\/payouts|\/sellers|\/reconciliations)?$/.test(path));
@@ -89,8 +88,7 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
     location.assign("/");
   };
   const switchTo = (uuid: string) =>
-    // A full page load, so nothing of the last account stays on the page.
-    api("/v1/auth/switch", "POST", { account_uuid: uuid }).then(() => location.assign("/"), (error: Error) => toast({ type: "error", title: error.message }));
+    switchAccount(uuid).catch((error: Error) => toast({ type: "error", title: error.message }));
   const line = (account: Account) => (account.org_name ? `${account.id} · ${account.org_name}` : account.id);
   const signedIn = [{ ...me.account, org_name: me.org?.name }, ...others];
 
@@ -109,7 +107,7 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
     if (id === "mode") setMode(mode === "test" ? "live" : "test");
     else if (id === "sign-out") void signOut();
     else if (id.startsWith("account:")) void switchTo(id.slice(8));
-    else if (id.startsWith("/auth/") || id.startsWith("http")) location.assign(id);
+    else if (id.startsWith("http")) location.assign(id);
     else navigate(id);
   };
 

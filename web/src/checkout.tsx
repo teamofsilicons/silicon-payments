@@ -14,7 +14,7 @@ import { Skeleton } from "@teamofsilicons/silicon-ui/skeleton";
 import { Switch } from "@teamofsilicons/silicon-ui/switch";
 import "./checkout.css";
 import { Quote, overLimit, useQuote } from "./account";
-import { api, cents, paid as paidIn, setMode, signIn, usd, useLoad } from "./api";
+import { api, cents, paid as paidIn, setMode, signIn, signInUrl, usd, useLoad } from "./api";
 import { countries, guess } from "./geo";
 import type { Me } from "./main";
 import { finish, type Started } from "./razorpay";
@@ -194,7 +194,7 @@ function Pay({ id, me, data, demo, reload }: { id: string; me: Me | null; data: 
     return (
       <>
         <h2>This checkout is for another account</h2>
-        <ButtonLink href={`/auth/start?prompt=select_account&return_to=/checkout/${id}`} variant="primary">Switch Account</ButtonLink>
+        <ButtonLink href={signInUrl(`/checkout/${id}`, true)} variant="primary">Switch Account</ButtonLink>
       </>
     );
   if (as && !silicon) return budgets.error ? <Problem error={budgets.error} /> : <Skeleton lines={4} label="Loading the budget" />;
