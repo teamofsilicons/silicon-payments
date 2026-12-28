@@ -20,7 +20,7 @@ This repo is public. Words in capitals, like `AUTHOR_ID`, stand for real values 
 
 ## Release
 
-**A merge to `main` releases the API with real money.** Nothing else has to be switched on. [backend.yml](../.github/workflows/backend.yml) calls silicon-infrastructure, whose `DEPLOYS.md` describes every step:
+**A merge to `main` releases the API with real money**, while the GitHub variable `SILICON_DEPLOYS` is `on`. [backend.yml](../.github/workflows/backend.yml) calls silicon-infrastructure, whose `DEPLOYS.md` describes every step:
 
 1. A push to `staging` builds the image, runs all of [deploy/pods](pods/README.md) with it, and stores it. Nothing goes live.
 2. A merge commit from `staging` to `main` puts that same image live. `migrate` runs first, then new copies start next to the old ones.
