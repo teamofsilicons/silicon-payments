@@ -15,13 +15,13 @@ function backend(): string {
 const answer = (status: number, code: string, message: string, hint: string) =>
   Response.json({ error: { code, message, hint } }, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
-/** What a page may ask for: its data at /api/…, and signing in. Anything else has no answer here. */
+/** What a page may ask for: its data at /api/v1/…, and signing in. Anything else has no answer here. */
 function wanted(url: URL): string | null {
   // Vercel adds `sitePath` when it hands a request to the function (vercel.json).
   const given = [url.pathname, url.searchParams.get("sitePath") ?? ""];
   for (const path of given) {
     if (path === "/auth/start" || path === "/auth/callback") return path;
-    if (path.startsWith("/api/")) return path.slice("/api".length);
+    if (path.startsWith("/api/v1/")) return path.slice("/api".length);
   }
   return null;
 }
@@ -34,7 +34,7 @@ export async function site(request: Request): Promise<Response> {
   const url = new URL(request.url, "http://localhost");
   const path = wanted(url);
   if (!path) return answer(404, "not_found", "There is no API at this address.", `The Silicon Payments API is at ${backend()}. If this came from silicon-payments, update it.`);
-  // Resolved, so nothing like /../ can reach another part of the server.
+  // Resolved, so nothing like /v1/../ can reach another part of the server.
   const to = new URL(backend() + path);
   if (!to.href.startsWith(`${backend()}/`) && !to.href.startsWith(`${backend()}/auth/`)) return answer(404, "not_found", "There is no API at this address.", "Check the address.");
   url.searchParams.delete("sitePath");

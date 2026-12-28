@@ -95,7 +95,7 @@ window.addEventListener("popstate", () => {
 });
 /** Other addresses to show, as the server names them. `developers` is empty where there is no such site. */
 export function useLinks() {
-  const meta = useLoad<{ accounts_url?: string; developers_url?: string | null; backend_url?: string }>("/meta").data;
+  const meta = useLoad<{ accounts_url?: string; developers_url?: string | null; backend_url?: string }>("/v1/meta").data;
   return {
     accounts: meta?.accounts_url ?? ACCOUNTS_URL,
     developers: meta?.developers_url === null ? "" : meta?.developers_url ?? DEVELOPERS_URL,

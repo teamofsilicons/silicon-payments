@@ -1,6 +1,6 @@
 # CLI
 
-`silicon-payments` is the command line for Silicon Payments. Everything a Carbon, a Silicon, an org or a seller does can be done with it. One exception is adding money, which needs a bank or a card: the CLI gives you a link to finish it in a browser. The other is a few calls that are over HTTP only: `GET /apps`, and in test mode a card that is declined, an early renewal, and paying as your own Silicon. They are in [API](api.md#your-demo-shop).
+`silicon-payments` is the command line for Silicon Payments. Everything a Carbon, a Silicon, an org or a seller does can be done with it. One exception is adding money, which needs a bank or a card: the CLI gives you a link to finish it in a browser. The other is a few calls that are over HTTP only: `GET /v1/apps`, and in test mode a card that is declined, an early renewal, and paying as your own Silicon. They are in [API](api.md#your-demo-shop).
 
 The CLI is built on the Rust package `silicon-payments-client` and has nothing the package does not have.
 

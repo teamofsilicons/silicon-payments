@@ -35,7 +35,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def caller(self):
-        request = urllib.request.Request(f"{ACCOUNTS}/userinfo", headers={"authorization": self.headers.get("authorization", "")})
+        request = urllib.request.Request(f"{ACCOUNTS}/v1/userinfo", headers={"authorization": self.headers.get("authorization", "")})
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
                 return json.load(response).get("uuid")

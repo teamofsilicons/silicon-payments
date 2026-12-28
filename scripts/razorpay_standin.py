@@ -54,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
             FAULTS.remove(fault)
         if fault and "refuse" in fault:
             return self.reply(fault["refuse"], {"error": {"code": "BAD_REQUEST_ERROR", "description": "Refused by the stand-in."}})
-        if self.command == "POST" and self.path == "/payments/create/recurring":
+        if self.command == "POST" and self.path == "/v1/payments/create/recurring":
             status, parsed = charge(json.loads(raw))
             print(f"stood in for payments/create/recurring: {status} {json.dumps(parsed)[:120]}", flush=True)
         else:

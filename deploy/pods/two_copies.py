@@ -40,7 +40,7 @@ def restart(number, *more):
 def tick(*copies):
     """Every copy does a pass of the timed work at the same moment. Without the lock that normally lets one do it, so
     this tests the steps themselves."""
-    answers = at_once(*[lambda c=c: c.post("/dev/tick", timeout=90) for c in copies])
+    answers = at_once(*[lambda c=c: c.post("/v1/dev/tick", timeout=90) for c in copies])
     assert all(a.status == 200 for a in answers), answers
     return answers
 
@@ -56,15 +56,15 @@ def quiet(standin, *copies):
 
 def add_money(server, standin, user, cents=1000, status="captured"):
     """Starts adding money, and pays it at Razorpay. Nothing has told Payments about it yet."""
-    started = server.post("/topups", {"cents": cents, "country": "IN"}, token=user.token)
+    started = server.post("/v1/topups", {"cents": cents, "country": "IN"}, token=user.token)
     assert started.status == 200, started
     return started.body["topup"]["id"], standin.pay(started.body["razorpay"]["order_id"], status)
 
 
 def subscribe(server, user, name):
     """A live subscription, paid with exactly what was in the balance, so the balance is empty afterwards."""
-    checkout = server.post("/apps/shop/checkouts", {"name": name, "cents": PRICE, "kind": "subscription", "period": "month"}, proof="shop").body["checkout"]["id"]
-    paid = server.post(f"/checkouts/{checkout}/pay", token=user.token)
+    checkout = server.post("/v1/apps/shop/checkouts", {"name": name, "cents": PRICE, "kind": "subscription", "period": "month"}, proof="shop").body["checkout"]["id"]
+    paid = server.post(f"/v1/checkouts/{checkout}/pay", token=user.token)
     assert paid.status == 200, paid
     return paid.body["subscription"]["id"]
 
@@ -139,16 +139,16 @@ print("      Idle memory: " + ", ".join(docker("stats", "--no-stream", "--format
 
 part("1. What one copy saves, the other reads. The same for sign-in")
 asha = one.sign_in("asha")
-me = two.get("/me", token=asha.token)
+me = two.get("/v1/me", token=asha.token)
 check("1 Signed in through copy 1, used at copy 2", me.status == 200 and me.body["account"]["uuid"] == asha.uuid, me.status)
-product = one.post("/apps/shop/products", {"name": "Credits", "cents": 500}, proof="shop").body["product"]["id"]
-listed = two.get("/apps/shop/products", proof="shop").body["items"]
+product = one.post("/v1/apps/shop/products", {"name": "Credits", "cents": 500}, proof="shop").body["product"]["id"]
+listed = two.get("/v1/apps/shop/products", proof="shop").body["items"]
 check("1 Saved through copy 1, read at copy 2 at once", [p["id"] for p in listed] == [product], len(listed))
 
 standin.reset()
 for _ in range(3):
     sql(f"UPDATE sessions SET expires_at=0 WHERE owner='{asha.uuid}'")
-    answers = at_once(*[lambda c=c: c.get("/me", token=asha.token) for c in both * 6])
+    answers = at_once(*[lambda c=c: c.get("/v1/me", token=asha.token) for c in both * 6])
     if any(a.status != 200 for a in answers):
         break
 kinds = collections.Counter(e["what"] for e in standin.log())
@@ -195,7 +195,7 @@ def pay_once(i, first):
     done = {**payment, "status": "captured"}
     say = [lambda c=c: razorpay_says(c, event, payment, captured) for c in both]
     order = [lambda c=c: razorpay_says(c, "order.paid", done, paid) for c in both]
-    browser = [lambda: confirm(both[i // 2 % 2], user, topup, payment), lambda: both[(i // 2 + 1) % 2].post(f"/topups/{topup}/check", token=user.token)]
+    browser = [lambda: confirm(both[i // 2 % 2], user, topup, payment), lambda: both[(i // 2 + 1) % 2].post(f"/v1/topups/{topup}/check", token=user.token)]
     answers = []
     if first == "captured":
         answers += at_once(*say, *browser)
@@ -237,16 +237,16 @@ check("6 A wrongly signed message is refused and adds nothing", {(a.status, a.co
 # ------------------------------------------------------------------ 3
 
 part("3. Timed work happens once")
-one.get("/apps/shop/seller", proof="shop")
+one.get("/v1/apps/shop/seller", proof="shop")
 sql("UPDATE sellers SET status='approved',agreement_at=1 WHERE app_id='shop'")
-hook = one.call("PUT", "/apps/shop/webhook", {"url": "http://standin:9000/seller/hook", "mode": "live"}, proof="shop")
+hook = one.call("PUT", "/v1/apps/shop/webhook", {"url": "http://standin:9000/seller/hook", "mode": "live"}, proof="shop")
 assert hook.status == 200, hook
 rita, savers = one.sign_in("rita"), at_once(*[lambda i=i: two.sign_in(f"saver{i}") for i in range(6)])
 SUBS = 8
 topup, payment = add_money(one, standin, rita, PRICE * SUBS)
 assert confirm(two, rita, topup, payment).body["paid"] is True
 subs = [subscribe(both[i % 2], rita, f"Plan {i}") for i in range(SUBS)]
-at_once(*[lambda s=s: s and one.get("/balance", token=s.token) for s in savers])
+at_once(*[lambda s=s: s and one.get("/v1/balance", token=s.token) for s in savers])
 quiet(standin, *both)
 
 due(subs)
@@ -314,7 +314,7 @@ by_address = {docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPA
 
 def tick_quietly(copy):
     try:
-        copy.post("/dev/tick", timeout=60)
+        copy.post("/v1/dev/tick", timeout=60)
     except (OSError, http.client.HTTPException):
         pass
 
@@ -375,8 +375,8 @@ def shop(n, user):
         connection = connections.setdefault(copy.name, copy.connect())
         key, money = str(uuid.uuid4()), next(turn) % 3 != 0
         try:
-            answer = (copy.post("/topups", {"cents": 100, "country": "US", "mode": "test"}, token=user.token, key=key, connection=connection) if money
-                      else copy.get("/balance?mode=test", token=user.token, connection=connection))
+            answer = (copy.post("/v1/topups", {"cents": 100, "country": "US", "mode": "test"}, token=user.token, key=key, connection=connection) if money
+                      else copy.get("/v1/balance?mode=test", token=user.token, connection=connection))
             ok = answer.status == 200
         except (OSError, http.client.HTTPException) as error:
             answer, ok = repr(error), False
@@ -396,7 +396,7 @@ threads = [threading.Thread(target=shop, args=(n, u), daemon=True) for n, u in e
 for t in threads:
     t.start()
 pass_done = []
-threading.Thread(target=lambda: pass_done.append(one.post("/dev/tick", timeout=60)), daemon=True).start()
+threading.Thread(target=lambda: pass_done.append(one.post("/v1/dev/tick", timeout=60)), daemon=True).start()
 until = time.monotonic() + 40
 while not standin.log("charge") and time.monotonic() < until:
     time.sleep(0.05)
@@ -420,7 +420,7 @@ check("4 Copy 1 answered requests while it was stopping, and copy 2 carried on",
 in_database = {r["owner_id"]: r for r in rows("SELECT b.owner_id,b.cents,(SELECT count(*) FROM topups t WHERE t.balance_id=b.id) AS topups FROM balances b WHERE b.mode='test'")}
 told = collections.Counter(u.uuid for u, _ in sent)
 check("4 Every change was made once: none lost, none twice", all(in_database[u]["cents"] == n * 100 and in_database[u]["topups"] == n for u, n in told.items()) and len(told) == 12, f"{len(sent)} answered, {sum(r['topups'] for r in in_database.values())} in the database")
-again = at_once(*[lambda u=u, k=k: two.post("/topups", {"cents": 100, "country": "US", "mode": "test"}, token=u.token, key=k) for u, k in sent[::max(1, len(sent) // 20)]])
+again = at_once(*[lambda u=u, k=k: two.post("/v1/topups", {"cents": 100, "country": "US", "mode": "test"}, token=u.token, key=k) for u, k in sent[::max(1, len(sent) // 20)]])
 count = sql("SELECT count(*) FROM topups WHERE mode='test'")
 check("4 The same Idempotency-Key at copy 2 gets the first answer again", all(a.status == 200 and a.headers["idempotent-replayed"] == "true" for a in again) and int(count) == len(sent), f"{len(again)} repeated, {count} in the database")
 check("4 The charge that was running when copy 1 was told to stop was finished, once", len(standin.log("charge")) == 1 and subscriptions([slow_sub])[0]["left"] > 27 * 86400 and [a.status for a in pass_done] == [200],
@@ -436,7 +436,7 @@ WHOLE = ("SELECT (SELECT count(*)||' '||sum(cents) FROM balances)||' '||(SELECT 
 before = sql(WHOLE)
 docker("stop", "-t", "30", two.name)
 both = one, two = restart(1), restart(2)
-answers = at_once(*[lambda c=c: c.get("/balance", token=people[0].token) for c in both])
+answers = at_once(*[lambda c=c: c.get("/v1/balance", token=people[0].token) for c in both])
 check("5 Everyone is still signed in, and every number is the same", all(a.status == 200 and a.body["spendable_cents"] == 1000 for a in answers) and sql(WHOLE) == before, before)
 off = sql("SELECT (SELECT COALESCE(sum(cents),0) FROM topups WHERE status='paid')-(SELECT COALESCE(sum(cents),0) FROM balances)-(SELECT COALESCE(sum(cents-refunded_cents),0) FROM payments)")
 check("The books add up: all money added is in a balance or was spent", off == "0", f"off by {off} cents")

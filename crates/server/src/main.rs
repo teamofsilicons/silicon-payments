@@ -295,7 +295,7 @@ async fn serve() -> anyhow::Result<()> {
         app_secret: std::env::var("PAYMENTS_APP_SECRET").map_err(|_| anyhow::anyhow!("PAYMENTS_APP_SECRET is required"))?,
         postmark_token: env("PAYMENTS_POSTMARK_TOKEN", ""),
         postmark_url: env("PAYMENTS_POSTMARK_URL", POSTMARK),
-        // Whoever forgets this setting gets a server that refuses to start without live keys, never one with /dev/* open.
+        // Whoever forgets this setting gets a server that refuses to start without live keys, never one with /v1/dev/* open.
         environment: env("PAYMENTS_ENVIRONMENT", "production"),
         delivery: env("PAYMENTS_DELIVERY", "live"),
         admins: env("PAYMENTS_ADMINS", "").split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect(),
@@ -350,10 +350,10 @@ async fn serve() -> anyhow::Result<()> {
         .route("/health", get(health))
         .route("/healthz", get(healthy))
         .route("/readyz", get(ready))
-        .route("/meta", get(meta))
-        .route("/dev/clock", post(dev_clock))
-        .route("/dev/tick", post(dev_tick))
-        .route("/dev/outbox", get(dev_outbox))
+        .route("/v1/meta", get(meta))
+        .route("/v1/dev/clock", post(dev_clock))
+        .route("/v1/dev/tick", post(dev_tick))
+        .route("/v1/dev/outbox", get(dev_outbox))
         .merge(auth::routes())
         .merge(api::routes())
         .merge(seller::routes())
@@ -441,9 +441,9 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
     let changes = !matches!(req.method().as_str(), "GET" | "HEAD" | "OPTIONS");
     if !changes
         || !path.starts_with("/")
-        || path.starts_with("/auth/")
-        || path.starts_with("/dev/")
-        || path == "/razorpay/webhook"
+        || path.starts_with("/v1/auth/")
+        || path.starts_with("/v1/dev/")
+        || path == "/v1/razorpay/webhook"
     {
         return next.run(req).await;
     }

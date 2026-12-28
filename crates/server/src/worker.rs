@@ -547,11 +547,11 @@ async fn register_ting_types(app: &App) {
         return;
     };
     for (name, description) in notify::TYPES {
-        let _ = app.http.post(format!("{}/apps/{APP_ID}/types", app.config.endpoints.ting_backend)).bearer_auth(&proof)
+        let _ = app.http.post(format!("{}/v1/apps/{APP_ID}/types", app.config.endpoints.ting_backend)).bearer_auth(&proof)
             .json(&json!({"type":format!("{APP_ID}.{name}"),"description":description,"schema":{"type":"object"}})).send().await;
     }
 }
-/// With PAYMENTS_DELIVERY=local nothing leaves the machine: notifications are only recorded (see GET /dev/outbox).
+/// With PAYMENTS_DELIVERY=local nothing leaves the machine: notifications are only recorded (see GET /v1/dev/outbox).
 async fn deliver_outbox(app: &App) -> Result<u64> {
     if app.config.delivery != "live" {
         return Ok(sqlx::query("UPDATE outbox SET sent_at=$1 WHERE sent_at IS NULL").bind(now()).execute(&app.db).await?.rows_affected());
@@ -575,7 +575,7 @@ async fn deliver_outbox(app: &App) -> Result<u64> {
                 if proof.is_none() {
                     proof = Some(ting_proof(app, "tings.send").await?);
                 }
-                let r = app.http.post(format!("{}/tings", app.config.endpoints.ting_backend)).bearer_auth(proof.as_deref().unwrap_or_default())
+                let r = app.http.post(format!("{}/v1/tings", app.config.endpoints.ting_backend)).bearer_auth(proof.as_deref().unwrap_or_default())
                     .json(&json!({"type":kind,"for":recipient,"key":hash(row.get("event_key")),"data":data,"metadata":{}})).send().await?;
                 let status = r.status();
                 // Someone who never turned on tings for Silicon Payments simply doesn't get one.

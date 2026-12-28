@@ -33,7 +33,7 @@ An Indian org can save its GSTIN. It then shows on the invoice of each top-up, t
 silicon-payments org gstin 29ABCDE1234F1Z5
 ```
 
-A GSTIN is 15 letters and digits. Anything else is refused with `invalid_input`. Over HTTP: `PUT /org/gstin` with `{"gstin": "29ABCDE1234F1Z5"}`. It is saved on the org's live balance and returned as `gstin` by `silicon-payments balance --json`.
+A GSTIN is 15 letters and digits. Anything else is refused with `invalid_input`. Over HTTP: `PUT /v1/org/gstin` with `{"gstin": "29ABCDE1234F1Z5"}`. It is saved on the org's live balance and returned as `gstin` by `silicon-payments balance --json`.
 
 ## Budgets for members
 
@@ -74,7 +74,7 @@ The apps are app ids, separated by commas. A payment in an app the budget does n
 To go back to everywhere, send the scope over HTTP or with the Rust package:
 
 ```sh
-curl -X PUT https://backend.payments.teamofsilicons.com/budgets/c:asha \
+curl -X PUT https://backend.payments.teamofsilicons.com/v1/budgets/c:asha \
   -H "Authorization: Bearer $SESSION_TOKEN" \
   -H "Idempotency-Key: asha-scope-everywhere" \
   -H "Content-Type: application/json" \
@@ -104,7 +104,7 @@ silicon-payments org take-back my-app
 
 When to use it instead of budgets: when the app meters usage across the whole org, such as seats or shared credits, and a budget for each member would not match how the app charges. The app then charges the fund as members use it. Each charge is an ordinary sale, with a receipt, and it shows in the org's spending.
 
-Over HTTP: `POST /org/app-funds` with `app_id` and `cents`, and `POST /org/app-funds/{app_id}/take-back`.
+Over HTTP: `POST /v1/org/app-funds` with `app_id` and `cents`, and `POST /v1/org/app-funds/{app_id}/take-back`.
 
 ### For app authors: charge an org's fund
 
@@ -140,7 +140,7 @@ The answer has three lists for the period, 30 days unless you say otherwise:
 - `by_app`: what was spent in each app. `key` is its app id and `label` its name.
 - `by_day`: what was spent on each day.
 
-Each row has `cents`, with refunds already taken off, and the number of `payments`. Over HTTP: `GET /org/spending?days=90`.
+Each row has `cents`, with refunds already taken off, and the number of `payments`. Over HTTP: `GET /v1/org/spending?days=90`.
 
 For every single entry, with who did it and when, use `silicon-payments history` and `silicon-payments payments list`.
 
