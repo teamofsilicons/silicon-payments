@@ -211,10 +211,10 @@ Use your own order id as the key when you create a checkout, as in the example a
 
 Rules worth knowing:
 
-- A key belongs to your app. If the proof token ran out before you retry, issue a new one and send the same key.
+- A key belongs to your app, not to the proof token. If the token ran out before you retry, issue a new one and send the same key. A key sent with a session token belongs to that account, also after signing in again.
 - The same key with a different body is refused with `idempotency_key_reused`. Use a new key for a new change.
 - A refusal is remembered too. If a call failed with a `4xx` error and you have fixed the cause, send a new key.
-- A `5xx` answer or a `401` is not remembered. Retry those with the same key.
+- A `5xx` answer, a `401` or `invalid_proof` is not remembered. Retry those with the same key.
 
 The Rust package sends a new key on every call. Use `with_key` when you want a retry to be safe.
 

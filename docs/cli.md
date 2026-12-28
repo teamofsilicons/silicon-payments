@@ -1,6 +1,6 @@
 # CLI
 
-`silicon-payments` is the command line for Silicon Payments. Everything a Carbon, a Silicon, an org or a seller does can be done with it. One exception is adding money, which needs a bank or a card: the CLI gives you a link to finish it in a browser. The other is a few calls that are over HTTP only: `GET /v1/apps`, and in test mode a card that is declined, an early renewal, and paying as your own Silicon. They are in [API](api.md#your-demo-shop).
+`silicon-payments` is the command line for Silicon Payments. Everything a Carbon, a Silicon, an org or a seller does can be done with it. One exception is adding money, which needs a bank or a card: the CLI gives you a link to finish it in a browser. The other is a few calls over HTTP only: `GET /v1/apps`, setting a budget's `scope` back to `everywhere`, the `limit` of a list, and in test mode a card that is declined, an early renewal, and paying as your own Silicon. They are in [API](api.md).
 
 The CLI is built on the Rust package `silicon-payments-client` and has nothing the package does not have.
 
@@ -121,6 +121,8 @@ If the home is not a directory, the command fails with `not a directory`. After 
 Most commands print the JSON answer whether or not you pass `--json`. A few print short lines for people instead: `balance`, `history`, `add-money`, `budgets list`, `pay`, `checkouts create` and `sales show`. If a program reads the output, always pass `--json`.
 
 A command that works exits with status 0. One that fails exits with status 1 and says exactly what went wrong and what to do: `error: message (code)`, then the hint. With `--json` the error is `{"error": {"code", "message", "hint", "data"}}`. Every code is in [errors](errors.md).
+
+Most lists show their newest 50 entries. `history` shows 30, or up to 500 with `--limit`, and goes on with `--before`.
 
 Amounts are typed in dollars: `12`, `12.5`, `12.50` or `$1,234.56`. There are no fractions of a cent, so `1.234` is refused. In JSON answers amounts are cents.
 

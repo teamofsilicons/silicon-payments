@@ -43,9 +43,9 @@ Words used in the tables below:
 
 Every balance, budget, product, checkout, payment and webhook belongs to one mode: `live` or `test`. Test mode is pretend money.
 
-- On the routes for Carbons, Silicons and orgs, `mode` is a query parameter on `GET` and a body field on changes. Left out, it is `live`.
+- On the routes for Carbons, Silicons and orgs, `mode` is a query parameter on `GET` and a body field on changes. **Left out, it is `live`: real money.** Send `test` with every call that is only a try.
 - Routes that act on a checkout take the mode from the checkout. Routes that act on one thing by id use that thing's mode.
-- On the seller routes, `mode` is a query parameter on `GET` and `DELETE`, and a body field on `POST` and `PUT`. The one exception is the webhook ping test, which takes it in the query. Left out, it is `live` once the app is approved and has accepted the seller agreement, and `test` before that. Asking for `live` before that answers `seller_not_approved`. `GET /v1/apps/{app}/seller` is the exception: it answers before approval whatever the mode.
+- On the seller routes, `mode` is a query parameter on `GET` and `DELETE`, and a body field on `POST` and `PUT`. The one exception is the webhook ping test, which takes it in the query. Left out, it is `live`, real money, once the app is approved and has accepted the seller agreement, and `test` before that. So the same call changes its meaning on that day: always send `mode`. Asking for `live` before that answers `seller_not_approved`. `GET /v1/apps/{app}/seller` is the exception: it answers before approval whatever the mode.
 - [Your demo shop](#your-demo-shop) has test mode only. Asking for `live` there answers `demo_only`.
 - What happens in test mode is told through Silicon Ting only, in words that start with `Test mode:`. No email is sent for it.
 
@@ -56,12 +56,14 @@ Every `POST`, `PUT`, `PATCH` and `DELETE` under `/v1/` needs an `Idempotency-Key
 - Sending the same key again, from the same account or app, with the same method, path and body, returns the first answer with the header `idempotent-replayed: true`. The change is not done again.
 - The same key with a different method, path or body answers `idempotency_key_reused`.
 - While the first attempt is still running, a second one answers `in_progress`.
-- Answers with a `5xx` status or `401` are not remembered. Retry those with the same key. Every other answer is remembered, including refusals. After you fix the cause of a `4xx`, use a new key.
+- Answers with a `5xx` status, `401` or `invalid_proof` are not remembered. Retry those with the same key. Every other answer to a change is remembered, including refusals. After you fix the cause of a `4xx`, use a new key.
 - A key belongs to the account that sent it, or for an app's server to the app. A retry can come with a newer sign-in of the same account, or a newer proof from the same app. It has to be signed in: an ended sign-in answers `session_expired`, not the first answer. A Silicon and its custodian are two accounts, so each has its own keys.
 
 ## Lists
 
-Routes that list things answer `{"items": [...]}`, newest first unless said otherwise. Most take `limit`, from 1 to 500. The default is 50.
+Routes that list things answer `{"items": [...]}`, newest first unless said otherwise. Most take `limit`, from 1 to 500. The default is 50. A bigger number gives 500, without an error.
+
+Only `GET /v1/history` goes on after that, with `before`. No other list has a next page: older entries than its newest 500 can only be reached with a filter like `customer` or `status`, where there is one. A list without `limit` in its table gives everything. The exceptions are a customer's `payments`, which are the newest 200, and the lists in org spending and in analytics, which have limits of their own.
 
 ## Signing in
 
@@ -154,7 +156,7 @@ In live mode nothing is added yet:
  "you_pay": "997.10 INR", "tax": "152.10 INR"}
 ```
 
-Open `finish_url` in a browser to pay. Money shows in the balance only after Razorpay confirms the payment, and the same payment is never added twice. Then `POST /v1/topups/{id}/check` answers `{"topup", "paid": true, "newly_added"}`, or `{"paid": false, "waiting": "..."}`, or `{"paid": false, "failure": "..."}`.
+Open `finish_url` in a browser to pay. Money shows in the balance only after Razorpay confirms the payment, and the same payment is never added twice. Then `POST /v1/topups/{id}/check` answers `{"topup", "paid": true, "newly_added"}`, or `{"topup", "paid": false, "waiting": "...", "pending"}`, or `{"topup", "paid": false, "failure": "..."}`. `pending` is `true` when Razorpay has a payment for it that may still go through.
 
 **`GET /v1/topups/{id}`** answers `{"topup", "paid", "razorpay", "you_pay", "tax", "gstin", "seller_gstin", "seller_legal_name", "seller_address", "billed_to"}`. `razorpay` is what the browser needs to finish the payment while the top-up is still `created` and you are the one who started it, and `null` otherwise. `gstin` is the GSTIN saved on the balance, or `null`. `seller_gstin`, `seller_legal_name` and `seller_address` are those of Team of Silicons, and an empty string when not configured. `billed_to` is your display name, or the org's name for an org's top-up. The page at `finish_url` reads this route, and shows it as an invoice once the top-up is paid.
 
@@ -229,7 +231,7 @@ A request:
 
 ```json
 {"id": "req_...", "silicon": "account uuid", "silicon_id": "si:dog", "kind": "payment", "cents": 400,
- "checkout_id": "chk_...", "checkout": {"name": "100 credits", "app_id": "my-app", "kind": "one_time", "period": null, "status": "open"},
+ "checkout_id": "chk_...", "checkout": {"name": "100 credits", "app_id": "my-app", "seller_name": "My App", "kind": "one_time", "period": null, "status": "open"},
  "note": "Needed for the report", "status": "open", "answer": null, "answer_note": null,
  "created_at": 1765188900, "expires_at": 1766398500, "answered_at": null}
 ```
@@ -257,7 +259,7 @@ A request:
 **`GET /v1/checkouts/{id}`** is the checkout as its buyer sees it. A demo shop's checkout is shown only to the shop's owner and to its `customer`. Anyone else gets `checkout_not_found`.
 
 - `checkout`: `id`, `app_id`, `mode`, `name`, `description`, `cents`, `kind`, `period`, `status` (`open`, `paid`, `expired`, `cancelled`), `success_url`, `cancel_url`, `expires_at`. `customer`, an account uuid, is there only when you are that account, or in test mode when you can pay as it, described below. The app reads the rest, like its `metadata`, at [its own address](#checkouts).
-- `seller`: how the checkout looks: `app_id`, `name`, `logo_url`, `colors`, `font_family`, `text`, `button`.
+- `seller`: how the checkout looks: `app_id`, `name`, `logo_url`, `homepage_url`, `colors`, `font_family`, `heading_font_family`, `text`, `button`. `given` has the logo, colours and font the app has in Silicon Accounts.
 - `always_shown`: `{"sold_by": "Sold by Team of Silicons", "paid_with": "Paid with your Silicon Balance"}`.
 - `mandate`: only for a subscription. The words the buyer agrees to.
 - `funding`: when signed in, `{"signed_in": true, "account", "kind", "pays_from": "balance" or "budget", "have_cents", "covered", "short_cents", "for_another_account", "can_add_money", "country", "min_charge_cents"}`. `for_another_account` is `true` when only another account can pay this checkout. Otherwise `{"signed_in": false, "sign_in_url"}`, the full address to open in a browser.

@@ -13,8 +13,8 @@ The site at payments.teamofsilicons.com: balance, budgets, requests, checkout, t
 | Address | File |
 |---|---|
 | `/` signed out | `src/landing.tsx` |
-| `/` signed in, `/add-money` | `src/home.tsx` |
-| Budgets, requests, history, subscriptions | `src/account.tsx` |
+| `/` signed in | `src/home.tsx` |
+| `/budgets`, `/requests`, `/subscriptions`, `/payments`, `/history`, `/org`, `/add-money` | `src/account.tsx` |
 | `/checkout/{id}` | `src/checkout.tsx`, in the colours of the app that sells |
 | `/sell/{app}` | `src/seller.tsx` |
 | `/demo` | `src/demo.tsx` |
@@ -45,10 +45,9 @@ There is one setting, for a company that runs its own Payments server: `SILICON_
 
 ## Where data is kept
 
-In the backend. The browser keeps only the choice between live and test mode.
+In the backend. The browser keeps only small choices: live or test mode, the apps opened under `/sell`, the width of the sidebar, and that the introduction on Home was closed.
 
 ## Things that surprise people
 
 - The site has no API. `/v1/*` here answers 404.
-- `scripts/razorpay_standin.py` also uses port 8861. Do not run it together with `pnpm dev`.
 - A change in `docs/` changes this site too.

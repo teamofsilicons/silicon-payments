@@ -57,7 +57,7 @@ The subscription looks like this:
 }
 ```
 
-Save `id` and `subscriber`. Give access while `status` is `active`.
+It has a few more fields, all in [webhooks](webhooks.md#a-subscription). Save `id` and `subscriber`. Give access while `status` is `active`.
 
 The period ends on the same day of the next month or year. A period that starts on January 31 ends on February 28.
 
