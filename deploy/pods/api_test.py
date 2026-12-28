@@ -19,10 +19,12 @@ from pods import HERE, NAME, Server, StandIn, User, at_once, check, check_logs, 
 
 HUGE = 10**18
 LONG = "x" * 200_000
-ROUTES = set()
+ROUTES, READS = set(), set()  # READS: the ones that may use what is remembered about a sign-in
 for source in glob.glob(f"{HERE}/../../crates/server/src/*.rs"):
     for path, methods in re.findall(r'\.route\("([^"]+)",\s*(.+)\)\s*$', open(source, encoding="utf-8").read(), re.M):
-        ROUTES |= {f"{m.upper()} {path}" for m in re.findall(r"\b(get|post|put|patch|delete)\(", methods)}
+        named = re.findall(r"\b(get|read|post|put|patch|delete)\(", methods)
+        READS |= {f"GET {path}" for m in named if m == "read"}
+        ROUTES |= {f"{m.upper().replace('READ', 'GET')} {path}" for m in named}
 TESTED, EVERY = set(), collections.Counter()
 
 one, two, standin = Server("copy-1"), Server("copy-2"), StandIn()
@@ -637,6 +639,75 @@ sold = call("GET", f"{demo}/products", who=asha)
 others = [call(m, f"{demo}/{p}", b, who).code for m, p, b, who in (("GET", "products", None, bela), ("POST", "checkouts", {"name": "x", "cents": 5}, bela), ("GET", "payments", None, nova))]
 no = [call(m, f"{demo}/{p}", b, asha).code for m, p, b in (("POST", "seller/request", {"sells": "x"}), ("PUT", "payout-details", DETAILS), ("PUT", "webhook", {"url": "https://example.test"}), ("GET", "products?mode=live", None))]
 check("Everybody has one of their own, others can't open it, and it never takes real money", len(sold.body["items"]) == 3 and others == ["not_your_demo"] * 3 and no == ["demo_only"] * 4, f"{others} {no}")
+
+print("\n--- When Accounts is asked whether a sign-in is live")
+# Each copy remembers by itself, so all of this goes to one of them, and `live` counts its questions.
+def live(*args, **kw):
+    earlier = standin.counts().get(CHECKS[0], 0)
+    answer = one.call(*args, **kw)
+    return answer, standin.counts().get(CHECKS[0], 0) - earlier
+def remembered(user):
+    """The copy knows this sign-in, and doesn't ask about it again to read."""
+    one.get("/v1/balance", token=user.token)
+    return live("GET", "/v1/me", token=user.token)[1] == 0
+def at(route):
+    method, path = route.split()
+    return method, re.sub(r"\{\w+\}", "none", path)
+OUTSIDE = {"POST /v1/auth/slt", "POST /v1/auth/logout", "POST /v1/auth/switch", "POST /v1/razorpay/webhook", "POST /v1/dev/clock", "POST /v1/dev/tick"}
+CHANGES = sorted(r for r in ROUTES if not r.startswith("GET ") and r not in OUTSIDE)
+OPEN = {f"GET {p}" for p in ("/healthz", "/health", "/readyz", "/v1/meta", "/v1/auth/start", "/v1/auth/callback", "/v1/auth/keep", "/v1/auth/accounts", "/v1/dev/outbox")}
+check("Every GET that knows who is calling only reads, but for those that need no live sign-in", {r for r in ROUTES if r.startswith("GET ")} == READS | OPEN and not READS & OPEN, sorted({r for r in ROUTES if r.startswith("GET ")} ^ (READS | OPEN)))
+
+for name, pages in (("asha", ("me", "balance", "subscriptions", "history", "requests?status=open", "budgets", "topups", "payments", "auto-topup", "quote?cents=500&country=IN")),
+                    ("arun", ("me", "apps", *(f"apps/shop/{p}" for p in ("seller", "products", "payments", "customers", "earnings", "payouts", "deliveries", "webhook", "analytics"))))):
+    fresh, earlier = one.sign_in(name), standin.counts()
+    first = at_once(*[lambda p=p: one.get(f"/v1/{p}", token=fresh.token) for p in pages])
+    between = standin.counts()
+    then = at_once(*[lambda p=p: one.get(f"/v1/{p}", token=fresh.token) for p in pages])
+    cost = [[b.get(c, 0) - a.get(c, 0) for c in CHECKS] for a, b in ((earlier, between), (between, standin.counts()))]
+    check(f"{len(pages)} reads of a page at once as {name} ask once whether the sign-in is live, and the next {len(pages)} not at all", {a.status for a in first + then} == {200} and [c[0] for c in cost] == [1, 0], f"live, profile, org: {cost}")
+
+vera = one.sign_in("vera")
+known = remembered(vera)
+asked = {r: live(*at(r), token=vera.token, **({} if r in READS else {"body": {}})) for r in sorted(READS) + CHANGES}
+costs = {r: n for r, (_, n) in asked.items() if n != (0 if r in READS else 1)}
+check(f"With a remembered sign-in each of the {len(CHANGES)} changes asks live, and none of the {len(READS)} reads", known and not costs and all(a.status < 500 for a, _ in asked.values()), costs or {a.status for a, _ in asked.values()})
+
+tess = one.sign_in("si.tess")
+assert call("PUT", "/v1/budgets/si:tess", {"mode": "test", "cents": 500, "kind": "shared", "cadence": "monthly"}, asha).status == 200
+known = one.get("/v1/balance?mode=test", token=tess.token).status == 200 and remembered(tess)
+sql(f"UPDATE budgets SET period='2000-01',spent_cents=300 WHERE holder='{tess.uuid}'")
+filled = [live("GET", "/v1/balance?mode=test", token=tess.token) for _ in range(2)]
+check("A read that has to fill a monthly budget first asks live, and only then", known and [(a.status, n) for a, n in filled] == [(200, 1), (200, 0)]
+      and sql(f"SELECT spent_cents FROM budgets WHERE holder='{tess.uuid}'") == "0" and sql(f"SELECT count(*) FROM history WHERE kind='budget_filled' AND subject='{tess.uuid}'") == "1", [(a.status, n) for a, n in filled])
+
+def refuses(user, status):
+    """Every change, right now and at this copy: what isn't answered with `status` after asking live, or leaves something behind."""
+    before, answers = sql(STATE), {r: live(*at(r), body={}, token=user.token) for r in CHANGES}
+    kept = sql(f"SELECT count(*) FROM operations WHERE scope='account:{user.uuid}'")
+    # A question that gets no answer is asked again a few times.
+    return {r: (a.status, n) for r, (a, n) in answers.items() if a.status != status or n < 1 or n > 1 and status != 503} or (sql(STATE) != before or kept != "0") and "something was saved"
+una = one.sign_in("una")
+known = remembered(una)
+standin.sign_out(una)
+wrong = refuses(una, 401)
+check("Right after a sign-out no change is accepted", known and not wrong, wrong)
+check("And what was remembered is forgotten: a read asks again", live("GET", "/v1/me", token=una.token)[0].status == 401)
+
+standin.set(feed="down")
+zoe, yara = one.sign_in("zoe"), one.sign_in("yara")
+known = remembered(zoe) and remembered(yara)
+standin.sign_out(zoe)
+wrong = refuses(zoe, 401)
+check("Nor while sign-outs aren't pushed", known and not wrong, wrong)
+standin.set(accounts="down")
+wrong = [refuses(user, 503) for user in (yara, zoe)]
+down = one.post("/v1/topups", ORDERED, token=yara.token, key=KEY)
+reading = one.get("/v1/me", token=yara.token)
+check("While Accounts is down every change answers 503, also with a remembered sign-in", wrong == [False, False] and down.code == reading.code == "accounts_unavailable" and down.status == reading.status == 503, f"{wrong} {down} {reading}")
+standin.set(accounts="up", feed="up")
+later = one.post("/v1/topups", ORDERED, token=yara.token, key=KEY)
+check("And afterwards the same key works", later.status == 200 and not later.headers["idempotent-replayed"], later)
 
 print("\n--- Development only")
 test("GET /v1/dev/outbox", "/v1/dev/outbox", anonymous=None)

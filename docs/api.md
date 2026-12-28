@@ -19,7 +19,7 @@ There are two credentials.
 Authorization: Bearer SESSION_TOKEN
 ```
 
-The sign-in behind the token is checked with Silicon Accounts on every call. If it was ended, the call answers `session_expired` and nothing is changed. The site uses the cookie `sp_session` instead of the header.
+Before every change, Silicon Accounts is asked whether the sign-in behind the token is still live. If it was ended, the call answers `session_expired` and nothing is changed. If Silicon Accounts can't be reached, it answers `accounts_unavailable` (503): your sign-in may be fine, so try again. A call that only reads may use an answer from before. The site uses the cookie `sp_session` instead of the header.
 
 **A Silicon Accounts proof token**, for an app's own server. It is an App verification proof issued by your app, with `receiving_app` set to `silicon-payments` and the scope `payments.sell`:
 

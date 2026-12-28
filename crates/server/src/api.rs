@@ -1,6 +1,6 @@
 //! What Carbons, Silicons and orgs do: see a balance, add money, give budgets, pay, subscribe, ask.
 use super::*;
-use crate::auth::{Actor, actor};
+use crate::auth::{Actor, actor, read};
 use crate::ledger::{self, Balance, Buyer, Entry, Source};
 use crate::notify::{owners, tell};
 use axum::{
@@ -13,31 +13,31 @@ pub type Q = Query<HashMap<String, String>>;
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/v1/balance", get(get_balance))
-        .route("/v1/history", get(history))
-        .route("/v1/quote", get(quote))
-        .route("/v1/topups", get(topups).post(create_topup))
-        .route("/v1/topups/{id}", get(get_topup))
+        .route("/v1/balance", read(get_balance))
+        .route("/v1/history", read(history))
+        .route("/v1/quote", read(quote))
+        .route("/v1/topups", read(topups).post(create_topup))
+        .route("/v1/topups/{id}", read(get_topup))
         .route("/v1/topups/{id}/confirm", post(confirm_topup))
         .route("/v1/topups/{id}/check", post(check_topup))
         .route("/v1/razorpay/webhook", post(razorpay_webhook))
-        .route("/v1/auto-topup", get(get_auto_topup).put(set_auto_topup).delete(stop_auto_topup))
-        .route("/v1/people", get(people))
-        .route("/v1/budgets", get(budgets))
+        .route("/v1/auto-topup", read(get_auto_topup).put(set_auto_topup).delete(stop_auto_topup))
+        .route("/v1/people", read(people))
+        .route("/v1/budgets", read(budgets))
         .route("/v1/budgets/{holder}", put(put_budget))
         .route("/v1/budgets/{holder}/{action}", post(budget_action))
         .route("/v1/budget/pass", post(pass_budget))
         .route("/v1/limits", patch(set_limits))
-        .route("/v1/requests", get(requests).post(make_request))
+        .route("/v1/requests", read(requests).post(make_request))
         .route("/v1/requests/{id}/answer", post(answer_request))
-        .route("/v1/subscriptions", get(subscriptions))
+        .route("/v1/subscriptions", read(subscriptions))
         .route("/v1/subscriptions/{id}/cancel", post(cancel_subscription))
-        .route("/v1/checkouts/{id}", get(get_checkout))
+        .route("/v1/checkouts/{id}", read(get_checkout))
         .route("/v1/checkouts/{id}/pay", post(pay_checkout))
-        .route("/v1/payments", get(payments))
-        .route("/v1/payments/{id}", get(payment))
-        .route("/v1/org/members", get(org_members))
-        .route("/v1/org/spending", get(org_spending))
+        .route("/v1/payments", read(payments))
+        .route("/v1/payments/{id}", read(payment))
+        .route("/v1/org/members", read(org_members))
+        .route("/v1/org/spending", read(org_spending))
         .route("/v1/org/gstin", put(set_gstin))
         .route("/v1/org/app-funds", post(fund_app))
         .route("/v1/org/app-funds/{app_id}/take-back", post(unfund_app))

@@ -2,6 +2,7 @@
 //! Called by the app's own backend with a Silicon Accounts app proof, or by one of its authors signed in.
 use super::*;
 use crate::api::{Q, limit_of};
+use crate::auth::read;
 use crate::ledger::{self, Entry};
 use crate::notify::tell;
 use axum::{
@@ -11,34 +12,34 @@ use axum::{
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/v1/apps", get(my_apps))
-        .route("/v1/apps/{app}/seller", get(get_seller))
+        .route("/v1/apps", read(my_apps))
+        .route("/v1/apps/{app}/seller", read(get_seller))
         .route("/v1/apps/{app}/seller/request", post(request_access))
         .route("/v1/apps/{app}/seller/agreement", post(accept_agreement))
         .route("/v1/apps/{app}/seller/checkout-style", put(set_style))
-        .route("/v1/apps/{app}/products", get(products).post(create_product))
+        .route("/v1/apps/{app}/products", read(products).post(create_product))
         .route("/v1/apps/{app}/products/{id}", patch(update_product))
-        .route("/v1/apps/{app}/checkouts", get(checkouts).post(create_checkout))
-        .route("/v1/apps/{app}/checkouts/{id}", get(get_checkout))
-        .route("/v1/apps/{app}/payments", get(payments))
-        .route("/v1/apps/{app}/payments/{id}", get(payment))
+        .route("/v1/apps/{app}/checkouts", read(checkouts).post(create_checkout))
+        .route("/v1/apps/{app}/checkouts/{id}", read(get_checkout))
+        .route("/v1/apps/{app}/payments", read(payments))
+        .route("/v1/apps/{app}/payments/{id}", read(payment))
         .route("/v1/apps/{app}/payments/{id}/refund", post(refund))
-        .route("/v1/apps/{app}/refunds", get(refunds))
-        .route("/v1/apps/{app}/customers", get(customers))
-        .route("/v1/apps/{app}/customers/{account}", get(customer))
-        .route("/v1/apps/{app}/subscriptions", get(subscriptions))
+        .route("/v1/apps/{app}/refunds", read(refunds))
+        .route("/v1/apps/{app}/customers", read(customers))
+        .route("/v1/apps/{app}/customers/{account}", read(customer))
+        .route("/v1/apps/{app}/subscriptions", read(subscriptions))
         .route("/v1/apps/{app}/subscriptions/{id}/cancel", post(cancel_subscription))
         .route("/v1/apps/{app}/subscriptions/{id}/renew", post(renew_subscription))
-        .route("/v1/apps/{app}/earnings", get(earnings))
-        .route("/v1/apps/{app}/payouts", get(payouts).post(request_payout))
-        .route("/v1/apps/{app}/payouts/quote", get(payout_quote))
-        .route("/v1/apps/{app}/payout-details", get(get_payout_details).put(set_payout_details))
-        .route("/v1/apps/{app}/webhook", get(get_webhook).put(set_webhook).delete(remove_webhook))
+        .route("/v1/apps/{app}/earnings", read(earnings))
+        .route("/v1/apps/{app}/payouts", read(payouts).post(request_payout))
+        .route("/v1/apps/{app}/payouts/quote", read(payout_quote))
+        .route("/v1/apps/{app}/payout-details", read(get_payout_details).put(set_payout_details))
+        .route("/v1/apps/{app}/webhook", read(get_webhook).put(set_webhook).delete(remove_webhook))
         .route("/v1/apps/{app}/webhook/test", post(test_webhook))
-        .route("/v1/apps/{app}/deliveries", get(deliveries))
+        .route("/v1/apps/{app}/deliveries", read(deliveries))
         .route("/v1/apps/{app}/deliveries/{id}/replay", post(replay))
-        .route("/v1/apps/{app}/analytics", get(analytics))
-        .route("/v1/apps/{app}/org-funds", get(org_funds))
+        .route("/v1/apps/{app}/analytics", read(analytics))
+        .route("/v1/apps/{app}/org-funds", read(org_funds))
         .route("/v1/apps/{app}/org-funds/{org}/charge", post(charge_org_fund))
 }
 
@@ -73,6 +74,7 @@ async fn demo_caller(app: &App, h: &HeaderMap, app_id: &str, mode: Option<&str>)
     let mut tx = app.db.begin().await?;
     let made = sqlx::query("INSERT INTO sellers(app_id,name,checkout,created_at) VALUES($1,'Demo Shop','{\"name\":\"Demo Shop\"}',$2) ON CONFLICT DO NOTHING").bind(app_id).bind(now()).execute(&mut *tx).await?;
     if made.rows_affected() > 0 {
+        auth::before_changing()?;
         for (n, (name, description, cents, kind, period)) in (0i64..).zip(DEMO_PRODUCTS) {
             sqlx::query("INSERT INTO products(id,app_id,mode,name,description,cents,kind,period,created_at) VALUES($1,$2,'test',$3,$4,$5,$6,$7,$8)")
                 .bind(new_id("prod")).bind(app_id).bind(name).bind(description).bind(cents).bind(kind).bind(period).bind(now() - n).execute(&mut *tx).await?;
@@ -115,6 +117,7 @@ async fn caller(app: &App, h: &HeaderMap, app_id: &str, mode: Option<&str>) -> R
             let name = app.accounts.app_public(app_id).await.map(|p| p.name).map_err(|_| {
                 Error::new(404, "app_not_found", format!("'{app_id}' is not an app or interface known to Silicon Accounts."))
             })?;
+            auth::before_changing()?;
             sqlx::query("INSERT INTO sellers(app_id,name,created_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
                 .bind(app_id).bind(name).bind(now()).execute(&app.db).await?;
             ("none".to_owned(), false)

@@ -25,7 +25,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use silicon_accounts_client::{AccountsClient, AppClient};
+use silicon_accounts_client::{AccountsClient, AppClient, TokenChecker};
 use sqlx::{Acquire, PgPool, Row};
 use std::sync::{
     Arc,
@@ -40,6 +40,8 @@ pub type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 pub struct App {
     db: PgPool,
     accounts: AccountsClient,
+    /// Whether a sign-in is live. Only `auth::actor` asks it.
+    sign_ins: TokenChecker,
     http: reqwest::Client,
     config: Arc<Config>,
     life: pod::Life,
@@ -331,6 +333,7 @@ async fn serve() -> anyhow::Result<()> {
     let connections = number("PAYMENTS_DB_CONNECTIONS", 5, 2..=100)?;
     let drain = number("PAYMENTS_DRAIN_SECONDS", 5, 0..=15)?;
     let app = App {
+        sign_ins: TokenChecker::new(accounts.clone(), APP_ID, cfg.app_secret.as_str()),
         accounts,
         http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?,
         db: database(connections)?,
@@ -409,8 +412,10 @@ fn app_without_neighbours(pages: &str) -> App {
         _ => None,
     })
     .unwrap();
+    let accounts = AccountsClient::builder().base_url(NOBODY).allow_insecure_http(true).build().unwrap();
     App {
-        accounts: AccountsClient::builder().base_url(NOBODY).allow_insecure_http(true).build().unwrap(),
+        sign_ins: TokenChecker::new(accounts.clone(), APP_ID, "made-up"),
+        accounts,
         http: reqwest::Client::new(),
         db: sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://postgres@127.0.0.1:9/none").unwrap(),
         config: Arc::new(Config {

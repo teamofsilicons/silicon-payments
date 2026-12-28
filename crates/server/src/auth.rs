@@ -1,13 +1,15 @@
-//! Sign-in is Silicon Accounts' job. Every request checks the sign-in with Accounts at that moment,
-//! so a revoked sign-in can never spend.
+//! Sign-in is Silicon Accounts' job. Every request asks Accounts at that moment whether the sign-in is live, so a revoked
+//! one can never spend. Only a route made with `read` may use an answer from before.
 use super::*;
 use axum::{
     extract::Query,
+    handler::Handler,
     http::{HeaderValue, Method},
     response::Redirect,
+    routing::MethodRouter,
 };
 use silicon_accounts_client::{AuthorizeParams, ProofVerification, pkce_pair, types::ProofKind};
-use std::collections::HashMap;
+use std::{cell::Cell, collections::HashMap};
 
 pub const SIGN_IN_SECONDS: i64 = 600;
 const COOKIE: &str = "sp_session";
@@ -24,7 +26,7 @@ pub fn routes() -> Router<App> {
         .route("/v1/auth/logout", post(logout))
         .route("/v1/auth/accounts", get(accounts))
         .route("/v1/auth/switch", post(switch))
-        .route("/v1/me", get(me))
+        .route("/v1/me", read(me))
 }
 
 pub async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
@@ -359,7 +361,27 @@ tokio::task_local! {
 pub async fn already_checked<T>(a: Actor, change: impl Future<Output = T>) -> T {
     CHECKED.scope(a, change).await
 }
-/// Who is calling. Checked live with Silicon Accounts on every request.
+tokio::task_local! {
+    /// This request only reads. True once it found something to change.
+    static READING: Cell<bool>;
+}
+/// A GET that only reads. Whether its sign-in is live may come from memory: Accounts is asked once per token, and says when
+/// a sign-in ends. Every other route, also one made with `get`, asks Accounts each time.
+pub fn read<H: Handler<T, App>, T: 'static>(handler: H) -> MethodRouter<App> {
+    get(handler).route_layer(axum::middleware::from_fn(reading))
+}
+async fn reading(req: Request, next: Next) -> Response {
+    let (parts, _) = req.into_parts();
+    let first = next.clone().run(Request::from_parts(parts.clone(), Body::empty()));
+    let (answer, has_to_change) = READING.scope(Cell::new(false), async { (first.await, READING.with(Cell::get)) }).await;
+    if has_to_change { next.run(Request::from_parts(parts, Body::empty())).await } else { answer }
+}
+/// Called before a change that a read can bring along, like filling a monthly budget. A read stops here with nothing
+/// saved, and `reading` starts it again as a change: with a sign-in that is checked live.
+pub fn before_changing() -> Result<()> {
+    if READING.try_with(|has_to_change| has_to_change.set(true)).is_ok() { Err(internal()) } else { Ok(()) }
+}
+/// Who is calling. Whether the sign-in is live is asked at Silicon Accounts now, unless this request only reads.
 pub async fn actor(app: &App, h: &HeaderMap) -> Result<Actor> {
     if let Ok(checked) = CHECKED.try_with(Actor::clone) {
         return Ok(checked);
@@ -370,7 +392,8 @@ pub async fn actor(app: &App, h: &HeaderMap) -> Result<Actor> {
     })?;
     let value = tokens(app, &hash(&token)).await?;
     let access = string(&value, "access_token")?;
-    if !app.app().introspect(access).await?.active {
+    let sign_in = if READING.try_with(|_| ()).is_ok() { app.sign_ins.check(access).await? } else { app.sign_ins.check_live(access).await? };
+    if !sign_in.active {
         return Err(Error::new(401, "session_expired", "Your Silicon Accounts sign-in has ended, so nothing was changed.")
             .hint("Sign in again."));
     }
@@ -752,6 +775,35 @@ mod tests {
         }
         let answer = ask(Method::GET, "/v1/auth/keep").send().await.unwrap();
         assert_eq!((says(&answer, "location"), says(&answer, "set-cookie")), (Some("https://payments.example.test/"), None));
+    }
+    #[tokio::test]
+    async fn only_a_read_is_started_again_before_it_changes_something() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static RUNS: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+        async fn reads() -> Result<&'static str> {
+            RUNS[0].fetch_add(1, Ordering::Relaxed);
+            Ok("read")
+        }
+        async fn has_to_change() -> Result<&'static str> {
+            RUNS[1].fetch_add(1, Ordering::Relaxed);
+            before_changing()?;
+            Ok("changed")
+        }
+        async fn unmarked() -> Result<&'static str> {
+            RUNS[2].fetch_add(1, Ordering::Relaxed);
+            before_changing()?;
+            Ok("changed")
+        }
+        let router = Router::new().route("/reads", read(reads)).route("/changes", read(has_to_change).post(unmarked)).route("/unmarked", get(unmarked));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(axum::serve(listener, router.with_state(app_without_neighbours(PAGES))).into_future());
+        let client = reqwest::Client::new();
+        for (method, path, says, runs) in [(Method::GET, "reads", "read", [1, 0, 0]), (Method::GET, "changes", "changed", [1, 2, 0]), (Method::GET, "unmarked", "changed", [1, 2, 1]), (Method::POST, "changes", "changed", [1, 2, 2])] {
+            let answer = client.request(method, format!("http://{address}/{path}")).send().await.unwrap();
+            assert_eq!((answer.status().as_u16(), answer.text().await.unwrap().as_str()), (200, says), "{path}");
+            assert_eq!(RUNS.each_ref().map(|n| n.load(Ordering::Relaxed)), runs, "{path}");
+        }
     }
     #[test]
     fn sign_in_returns_only_to_this_site() {
