@@ -2,7 +2,7 @@
 
 The HTTP API of Silicon Payments. The CLI and the Rust package (`silicon-payments-client`) are built on exactly these routes.
 
-- Base URL: `https://backend.payments.teamofsilicons.com`. Every route is under `/v1/`. Local development: `http://localhost:8860`. The site, `https://payments.teamofsilicons.com`, has no API.
+- Base URL: `https://backend.payments.teamofsilicons.com`. Every route is under `/v1/`. Local development: `http://localhost:8860`. The site, `https://payments.teamofsilicons.com`, has no API: its pages call this one. A browser lets no other site read answers with the sign-in cookie.
 - Bodies and answers are JSON. Send `Content-Type: application/json` with every body.
 - Amounts are whole cents of US dollars, in fields named `cents` or ending in `_cents`. Fields ending in `_minor` are in the smallest unit of the currency that was paid in.
 - Times are unix seconds, except `occurred_at` in webhooks.
@@ -78,7 +78,7 @@ Routes that list things answer `{"items": [...]}`, newest first unless said othe
 
 The single-use token comes from Silicon Accounts: `silicon-accounts login --app silicon-payments`. It works once and for 2 minutes. A wrong, used or old one answers `invalid_slt`.
 
-A browser signs in by opening `https://payments.teamofsilicons.com/auth/start?return_to=/some/page`. That goes through Silicon Accounts and comes back to `/auth/callback`, which sets the session cookie.
+A browser signs in by opening `https://payments.teamofsilicons.com/auth/start?return_to=/some/page`. That goes through this API (`/v1/auth/start`) and Silicon Accounts, comes back by way of `/auth/callback` on the site to `/v1/auth/callback` here, which sets the session cookie, and ends on that page of the site. `return_to` can only be a page of the site.
 
 `GET /healthz` and `GET /health` (it runs) and `GET /readyz` (it can work) answer `{"ready": true, "service", "version"}`.
 
@@ -260,7 +260,7 @@ A request:
 - `seller`: how the checkout looks: `app_id`, `name`, `logo_url`, `colors`, `font_family`, `text`, `button`.
 - `always_shown`: `{"sold_by": "Sold by Team of Silicons", "paid_with": "Paid with your Silicon Balance"}`.
 - `mandate`: only for a subscription. The words the buyer agrees to.
-- `funding`: when signed in, `{"signed_in": true, "account", "kind", "pays_from": "balance" or "budget", "have_cents", "covered", "short_cents", "can_add_money", "country", "min_charge_cents"}`. Otherwise `{"signed_in": false, "sign_in_url"}`.
+- `funding`: when signed in, `{"signed_in": true, "account", "kind", "pays_from": "balance" or "budget", "have_cents", "covered", "short_cents", "can_add_money", "country", "min_charge_cents"}`. Otherwise `{"signed_in": false, "sign_in_url"}`, the full address to open in a browser.
 
 **`POST /v1/checkouts/{id}/pay`** pays from the balance, or for a budget holder from its budget. It needs no body. For a subscription it also agrees to the mandate.
 

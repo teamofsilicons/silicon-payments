@@ -1,8 +1,8 @@
 # Deployment
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
-Silicon Payments runs at https://payments.teamofsilicons.com since 2026-12-10, and **takes real money with live Razorpay keys since 2026-12-25**. The site is on Vercel; the API is on its own host at https://backend.payments.teamofsilicons.com, laid out the way Silicon Contacts is (`../silicon-contacts/deploy`). Each serves only its own: the API has no pages, and the site has no API. The CLI and other apps call backend.payments.teamofsilicons.com. The browser only ever talks to payments.teamofsilicons.com: the site's own server code there (`web/server/site.ts`, one Vercel function) asks the API for what a page needs and for sign-in, so cookies and the return address stay on that name. It reads `SILICON_PAYMENTS_BACKEND_URL` on every request; nothing is set for our own.
+Silicon Payments runs at https://payments.teamofsilicons.com since 2026-12-10, and **takes real money with live Razorpay keys since 2026-12-25**. The site is on Vercel; the API is on its own host at https://backend.payments.teamofsilicons.com, laid out the way Silicon Contacts is (`../silicon-contacts/deploy`). Each serves only its own: the API has no pages, and the site has no API. The CLI, other apps and the site's pages all call backend.payments.teamofsilicons.com, and the sign-in cookie belongs to that name. The site is only files. Its two addresses for signing in, `/auth/start` and `/auth/callback`, are redirects to the API (`web/vercel.json`), so the return address at Silicon Accounts stays on payments.teamofsilicons.com. `SILICON_PAYMENTS_BACKEND_URL` is read when the site is built; nothing is set for our own.
 
 This repo is public. Words in capitals, like `SERVER_ID`, stand for real values that are kept in the team's private notes. Never write them here.
 
@@ -22,7 +22,7 @@ This repo is public. Words in capitals, like `SERVER_ID`, stand for real values 
 
 ## Release
 
-The site, from `web/`: `vercel build --prod --yes && vercel deploy --prebuilt --prod --yes`. It needs no API release unless the API changed too. To see it first, run `vercel --yes` without `--prod`, but sign-in works only on payments.teamofsilicons.com. If `vercel build` stops with "Cannot find native binding", its install step removed the bundler's part for this Mac: run `pnpm install --frozen-lockfile --force`, set `installCommand` in `vercel.json` to `true` for that one build, and put it back.
+The site, from `web/`: `vercel build --prod --yes && vercel deploy --prebuilt --prod --yes`. It needs no API release unless the API changed too. The first release of the site that calls the API directly (2026-12-29) needs the API release with `auth::cross_origin` before it: with an older API no page works. That API release also works with the older site. When the site changes over, everybody signs in once more. To see it first, run `vercel --yes` without `--prod`, but sign-in works only on payments.teamofsilicons.com. If `vercel build` stops with "Cannot find native binding", its install step removed the bundler's part for this Mac: run `pnpm install --frozen-lockfile --force`, set `installCommand` in `vercel.json` to `true` for that one build, and put it back.
 
 The API:
 
@@ -36,7 +36,7 @@ Then, through SSM on the host: download the archive, check its SHA-256, extract 
 
 The host keeps 6 hours of dumps; the bucket keeps 30 days, then up to 30 more as deleted versions.
 
-For a bad release, fix it and release again. A server does not start on a database a newer one has changed, and the first release with the addresses in `crates/server/src/endpoints.rs` changes it (migrations 5 and 6) and has its own settings. To put back the release before it: stop `payments-api`, run `DELETE FROM _sqlx_migrations WHERE version IN (5,6)` in the `payments` database, copy `/etc/payments/api.env.previous` over `/etc/payments/api.env`, point `/opt/payments/current` at the release named in `/opt/payments/previous-release`, and start `payments-api`. The extra columns and table do no harm, and installing the newer release again works. The site works with both, so either can be released first. Put the site back with `vercel rollback` from `web/`.
+For a bad release, fix it and release again. A server does not start on a database a newer one has changed, and the first release with the addresses in `crates/server/src/endpoints.rs` changes it (migrations 5 and 6) and has its own settings. To put back the release before it: stop `payments-api`, run `DELETE FROM _sqlx_migrations WHERE version IN (5,6)` in the `payments` database, copy `/etc/payments/api.env.previous` over `/etc/payments/api.env`, point `/opt/payments/current` at the release named in `/opt/payments/previous-release`, and start `payments-api`. The extra columns and table do no harm, and installing the newer release again works. The site from before 2026-12-29 works with both. The one after it needs the newer API, so put the site back first, with `vercel rollback` from `web/`.
 
 ## Going live with real money
 
