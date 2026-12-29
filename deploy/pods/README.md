@@ -24,7 +24,7 @@ What `two-copies.sh` checks:
 5. Both start again with nothing kept, and everything is there.
 6. Razorpay tells both copies about the same payment at the same moment. The money is added once.
 
-What `api-test.sh` checks: the list of routes is read from the code, so a route without a test fails it. Each one is called without a sign-in, with somebody else's, with wrong input, and then rightly; each change also without an `Idempotency-Key`, twice with the same one, and with the same one for another change. It covers Razorpay's messages, webhooks to a seller whose server fails first, every step of the timed work, refunds that stop halfway, and at the end the daily check: the books have to add up.
+What `api-test.sh` checks: the list of routes is read from the code, so a route without a test fails it. Files that end in `_tests.rs` hold only tests and are left out. Each one is called without a sign-in, with somebody else's, with wrong input, and then rightly; each change also without an `Idempotency-Key`, twice with the same one, and with the same one for another change. It covers Razorpay's messages, webhooks to a seller whose server fails first, every step of the timed work, refunds that stop halfway, and at the end the daily check: the books have to add up.
 
 What `crash.sh` checks: there is one copy, and it is killed with SIGKILL while it handles a payment message, after a customer paid and before anybody told us, while a renewal is charged, and while a refund is sent. A new one starts with only the database. No money is added, charged or sent back twice, and what never arrived is found or named by the daily check.
 

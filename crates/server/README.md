@@ -28,6 +28,7 @@ Then one of four files answers:
 - **Money** moves only in `src/ledger.rs`. Each function runs in one database transaction, locks the balance first, and writes the history in the same transaction. `src/money.rs` has the rules that need no database: fees, currencies, smallest amounts and periods.
 - **Razorpay** (`src/razorpay.rs`) only brings money in and sends refunds back. A top-up counts once Razorpay confirms it, and one payment is never added twice.
 - **Who is calling:** a person or a Silicon sends a session token, in a cookie or a header. The server asks Silicon Accounts at that moment whether the sign-in is live, so an ended sign-in cannot spend. The account's profile and org are read on every request. An app's backend sends an app proof from Silicon Accounts instead.
+- **Signing in with a browser:** `start` keeps a row in `oauth_flows` for ten minutes and gives the browser a secret of its own in a cookie. The row has only the secret's checksum, and the secret is never in an address. `callback` needs it, makes the session, and sets its cookie once. Asked again, by a reload or a browser that asks twice, it only opens the page. A browser can have three sign-ins open, one per tab.
 - **Only reading:** a GET made with `read` instead of `get` in the list of routes may use an answer from before. `TokenChecker` (in `silicon-accounts-client`) asks once per token, and each copy keeps one connection open on which Silicon Accounts says when a sign-in ends. While that is down, an answer counts for 3 minutes at most. Use `read` only for a route that changes nothing. Some reads bring a change along, like filling a monthly budget: that code calls `auth::before_changing` first, and the request starts again with a live check.
 - **Timed jobs** (`src/worker.rs`) run inside the same program every 30 seconds: renewals and their reminders, monthly budgets, auto top-ups, webhooks to sellers, notifications, and once a day a check that our records match Razorpay's.
 - **Notifications** (`src/notify.rs`) are written to `outbox` in the same transaction as the change. The jobs then send them through Silicon Ting, and by email when Postmark is set.
@@ -38,6 +39,8 @@ The local stack is in the [main README](../../README.md#run-it-locally). In shor
 
 ```sh
 cargo test -p silicon-payments-server   # money rules, signatures, sign-in helpers; needs no database
+# Signing in with a browser, on two copies. Each test makes its own database there, so use a Postgres you throw away.
+PAYMENTS_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres cargo test -p silicon-payments-server -- --ignored
 python3 scripts/acceptance.py           # every rule, against the local stack and Razorpay's test mode
 ```
 

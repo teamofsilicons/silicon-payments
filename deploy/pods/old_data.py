@@ -57,7 +57,7 @@ before = everything()
 check("It has rows in every table", len(before) == 26 and all(before.values()), f"{len(before)} tables, {sum(map(len, before.values()))} rows, empty: {[t for t, r in before.items() if not r]}")
 OLD = "DATABASE=old; DATABASE_URL=$(address postgres rds.pem); "
 changes = [json.loads(subprocess.run(["bash", "-c", f'. "{HERE}/stack.sh"; {OLD} migrate 2>&1'], check=True, capture_output=True, text=True).stdout.splitlines()[-1])["changes"] for _ in "ab"]
-check("migrate makes the four changes it misses, and the second time none", changes == [4, 0], changes)
+check("migrate makes the five changes it misses, and the second time none", changes == [5, 0], changes)
 after = everything()
 # `revoked` is the last column a session had then. Every sign-in ends once (0007), and that is the only thing that changes.
 ended = sorted(row.rsplit("\t", 1)[0] + "\tt" for row in before["sessions"])

@@ -80,6 +80,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }} # pull requests only read it
       - name: Unit tests and documentation examples
         run: cargo test --workspace --locked
+      # Each test makes a database of its own next to 'payments', which stays empty for the step below.
+      - name: Signing in with a browser, on a real Postgres
+        env:
+          PAYMENTS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+        run: cargo test -p silicon-payments-server --locked -- --ignored
       - name: Build the programs
         run: cargo build --workspace --locked
 
