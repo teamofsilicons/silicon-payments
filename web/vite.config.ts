@@ -1,32 +1,30 @@
-import { Readable } from "node:stream";
 import { defineConfig, type Connect, type Plugin } from "vite";
-import { site } from "./server/site.js";
+import { PAYMENTS_BACKEND_URL } from "./endpoints.js";
 
-/** Runs the site's own server code (server/site.ts) here, for the addresses vercel.json gives it on Vercel. */
-const serve: Connect.NextHandleFunction = async (req, res, next) => {
-  if (!/^\/((api|auth|v1)\/|(healthz|readyz)(\?|$))/.test(req.url ?? "")) return next();
-  const body = req.method === "GET" || req.method === "HEAD" ? {} : { body: Readable.toWeb(req) as BodyInit, duplex: "half" };
-  try {
-    const answer = await site(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, ...body }));
-    res.statusCode = answer.status;
-    answer.headers.forEach((value, name) => name !== "set-cookie" && res.setHeader(name, value));
-    res.setHeader("set-cookie", answer.headers.getSetCookie());
-    res.end(Buffer.from(await answer.arrayBuffer()));
-  } catch (error) {
-    next(error);
-  }
-};
-const ownServer: Plugin = {
-  name: "payments-site",
-  configureServer: server => void server.middlewares.use(serve),
-  configurePreviewServer: server => void server.middlewares.use(serve),
+/** The server that pages call. It is written into the built site, so another one needs another build. */
+function backend(fallback: string): string {
+  const url = new URL(process.env.SILICON_PAYMENTS_BACKEND_URL?.trim() || fallback);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw new Error("SILICON_PAYMENTS_BACKEND_URL must be https.");
+  return url.origin + url.pathname.replace(/\/+$/, "");
+}
+
+/** Sends a sign-in on to the server on this machine, as the redirects in vercel.json do on Vercel. */
+const signIn = (to: string): Plugin => {
+  const send: Connect.NextHandleFunction = (req, res, next) => {
+    const asked = /^\/auth\/(start|callback)(\?.*)?$/.exec(req.url ?? "");
+    if (!asked) return next();
+    res.writeHead(307, { location: `${to}/v1/auth/${asked[1]}${asked[2] ?? ""}` }).end();
+  };
+  return { name: "payments-sign-in", configureServer: server => void server.middlewares.use(send), configurePreviewServer: server => void server.middlewares.use(send) };
 };
 
 export default defineConfig(({ command, isPreview }) => {
-  // On this machine the site asks the local server (scripts/dev.py api), unless told otherwise.
-  if (command === "serve" || isPreview) process.env.SILICON_PAYMENTS_BACKEND_URL ||= "http://localhost:8860";
+  // `pnpm dev` uses the local server (scripts/dev.py api), unless told otherwise.
+  const to = backend(command === "serve" && !isPreview ? "http://localhost:8860" : PAYMENTS_BACKEND_URL);
   return {
-    plugins: [ownServer],
+    plugins: [signIn(to)],
+    define: { "import.meta.env.SILICON_PAYMENTS_BACKEND_URL": JSON.stringify(to) },
     // The docs pages are read from ../docs, the same files the CLI bundles.
     server: { fs: { allow: [".."] } },
     build: { chunkSizeWarningLimit: 1500 },

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Stands in for ONE Razorpay call on a local test stack: charging an approval again (payments/create/recurring).
 
-Razorpay answers that call "URL not found" until its support enables the feature on the account. This passes every
-other request to the real Razorpay untouched. For that one call it checks the approval the way Razorpay would (the
-token belongs to the customer, is confirmed, and allows the amount), pays the real order with Razorpay's test checkout,
-and answers in the shape Razorpay documents. So the server's own success path runs against a real test payment.
+In test mode Razorpay does not complete that call (README.md, Not done here). This passes every other request to the
+real Razorpay untouched. For that one call it checks the approval the way Razorpay would (the token belongs to the
+customer, is confirmed, and allows the amount), pays the real order with Razorpay's test checkout, and answers in the
+shape Razorpay documents. So the server's own success path runs against a real test payment.
 
-    python3 scripts/razorpay_standin.py &                                   # port 8861
+    python3 scripts/razorpay_standin.py &                                   # port 8864
     PAYMENTS_RAZORPAY_URL=http://127.0.0.1:8864/v1 python3 scripts/dev.py api
     python3 scripts/acceptance.py mandates
 

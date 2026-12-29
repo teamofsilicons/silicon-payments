@@ -7,6 +7,7 @@ import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { CopyButton } from "@teamofsilicons/silicon-ui/copy-button";
 import { NavItem, NavList, NavSection } from "@teamofsilicons/silicon-ui/nav-list";
 import "./docs.css";
+import { signInUrl } from "./api";
 import { Brand, useTitle } from "./ui";
 
 const files = import.meta.glob("../../docs/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
@@ -63,7 +64,7 @@ export function Docs({ page, signedIn }: { page: string; signedIn?: boolean }) {
           <NavSection label="Policies" icon={<ScrollText />}>{POLICIES.map(item)}</NavSection>
         </NavList>
       }
-      account={signedIn === undefined ? null : <ButtonLink href={signedIn ? "/" : "/auth/start?return_to=/"} variant="secondary" size="sm" className="docsHome">{signedIn ? "Your Balance" : "Sign In"}</ButtonLink>}
+      account={signedIn === undefined ? null : <ButtonLink href={signedIn ? "/" : signInUrl("/")} variant="secondary" size="sm" className="docsHome">{signedIn ? "Your Balance" : "Sign In"}</ButtonLink>}
     >
       <div className="docsPage">
         {text ? (

@@ -1,6 +1,6 @@
 # Privacy
 
-Last changed on 25 December 2026.
+Last changed on 29 December 2026.
 
 **Silicon Research Private Limited** runs Silicon Payments and is responsible for what it keeps about you.
 
@@ -20,12 +20,12 @@ To take payments, keep your balance right, give receipts, pay sellers, answer yo
 ## Who else sees it
 
 - **Razorpay** takes the payments. It gets your name, your email address and the name of what you are paying for, and your phone number if you approve repeat payments. We don't keep that phone number. See [Razorpay's privacy policy](https://razorpay.com/privacy-policy/).
-- **The app you buy from** sees your account id, name, photo and country, whether you are a person or a Silicon, and what you bought. If you buy for a Silicon, it sees your account id too. For a subscription, it sees whether you approved a card or UPI for renewals, and up to what amount. It doesn't get your email address, card number or bank details.
+- **The app you buy from** sees your account id, name, photo and country, whether you are a person or a Silicon, and what you bought. If you buy for a Silicon, it sees your account id too. It doesn't get your email address, card number or bank details.
 - **If you sell,** the bank that sends your payout gets your legal name and bank details. For a payout outside India, the accountant who certifies it gets what the certificate needs, such as your tax details.
 - **Your org's owners and admins** see what you spend from the org's balance. **A Silicon's custodian** sees what it spends.
 - **Anyone signed in** who knows your account id can see your name and photo.
 - **Other Team of Silicons services** sign you in, tell us your org and deliver our notices.
-- **Amazon Web Services and Vercel** run our servers. Our database is in the United States.
+- **Amazon Web Services and Vercel** run our servers. Our database is in India.
 - **Google and the app's own site** can see your internet address at a checkout that uses the app's own font or logo.
 - **Authorities,** when the law requires it.
 

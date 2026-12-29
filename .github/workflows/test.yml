@@ -1,17 +1,18 @@
-# Tests the server, the website and the scripts on every pull request and push to main.
+# Tests the server, the website and the scripts on every pull request to staging and push to it.
 # It never deploys, needs no secret, and never calls Razorpay or a live Silicon service.
 name: Test
 
 on:
   workflow_dispatch:
   pull_request:
+    branches: [staging]
   push:
-    branches: [main]
+    branches: [staging]
 
 permissions:
   contents: read
 
-# A new push to a pull request stops its older run. Every run on main finishes.
+# A new push to a pull request stops its older run. Every other run finishes.
 concurrency:
   group: test-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -22,10 +23,11 @@ defaults:
 
 jobs:
   # Says whether anything besides plain texts changed. When in doubt, the answer is yes.
-  # A run started by hand skips this, so it has no answer and everything runs.
+  # A run started by hand, or by a push to staging, skips this, so it has no answer and everything runs. All of staging goes to
+  # main, also what an earlier push changed.
   changes:
     name: What changed
-    if: ${{ github.event_name != 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -38,7 +40,7 @@ jobs:
       - id: decide
         env:
           # A pull request is checked out as if already merged, so HEAD^1 is main without it.
-          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+          BEFORE: HEAD^1
           # docs/ is not on this list: it is built into the command and the website.
           TEXTS: ^(understanding/.*|((crates/[^/]+|deploy|scripts|web)/)?README\.md)$
         run: |
@@ -168,3 +170,6 @@ jobs:
       - name: Check the types and build
         working-directory: web
         run: pnpm build
+      - name: Where each address goes on Vercel
+        working-directory: web
+        run: pnpm test

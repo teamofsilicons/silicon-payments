@@ -12,16 +12,19 @@ import json
 import re
 import subprocess
 import time
+import urllib.parse
 import uuid
 
-from pods import HERE, NAME, Server, StandIn, at_once, check, check_logs, confirm, docker, finish, inside, razorpay_says, rows, signed, sql, without_database
+from pods import HERE, NAME, Server, StandIn, User, at_once, check, check_logs, confirm, docker, finish, inside, razorpay_says, rows, signed, sql, without_database
 
 HUGE = 10**18
 LONG = "x" * 200_000
-ROUTES = set()
+ROUTES, READS = set(), set()  # READS: the ones that may use what is remembered about a sign-in
 for source in glob.glob(f"{HERE}/../../crates/server/src/*.rs"):
     for path, methods in re.findall(r'\.route\("([^"]+)",\s*(.+)\)\s*$', open(source, encoding="utf-8").read(), re.M):
-        ROUTES |= {f"{m.upper()} {path}" for m in re.findall(r"\b(get|post|put|patch|delete)\(", methods)}
+        named = re.findall(r"\b(get|read|post|put|patch|delete)\(", methods)
+        READS |= {f"GET {path}" for m in named if m == "read"}
+        ROUTES |= {f"{m.upper().replace('READ', 'GET')} {path}" for m in named}
 TESTED, EVERY = set(), collections.Counter()
 
 one, two, standin = Server("copy-1"), Server("copy-2"), StandIn()
@@ -131,19 +134,25 @@ not_seller = [(RIVAL, {"wrong_app"}), (asha, {"not_an_author"}), (nova, {"not_an
 
 print("\n--- Open to everyone")
 test("GET /healthz", "/healthz", anonymous=None, good=lambda a: a.body["ready"] is True)
+test("GET /health", "/health", anonymous=None, good=lambda a: set(a.body) == {"ready", "service", "version"})
 test("GET /readyz", "/readyz", anonymous=None, good=lambda a: a.body["ready"] is True)
 test("GET /v1/meta", "/v1/meta", anonymous=None, good=lambda a: a.body["accounts_url"] == "https://accounts.example" and a.body["backend_url"] == "https://backend.payments.example.test")
 unknown = call("GET", "/v1/nothing", who=asha)
 check("An unknown address answers 404", unknown.status == 404 and unknown.code == "not_found", unknown.status)
 
 print("\n--- Signing in")
-start = test("GET /auth/start", "/auth/start?return_to=//evil.example", anonymous=None, ok=(303,), good=lambda a: a.headers["location"].startswith("https://accounts.example/authorize?") and "code_challenge=" in a.headers["location"])
-state = re.search(r"state=([^&]+)", start.headers["location"]).group(1)
-cookie = start.headers["set-cookie"].split(";")[0]
-test("GET /auth/callback", f"/auth/callback?state={state}&code=code-asha-{state[:8]}", anonymous=None, ok=(303,), headers={"cookie": cookie}, good=lambda a: a.headers["location"] == "/",
-     wrong=[("no state", None, 400, "/auth/callback"), ("somebody else's state", None, 400, "/auth/callback?state=other&code=code-asha-9"), ("cancelled", None, 400, f"/auth/callback?state={state}&error=access_denied")])
-stolen = call("GET", f"/auth/callback?state={state}&code=code-asha-{state[:8]}")
-check("A callback without the browser's own cookie signs nobody in", 400 <= stolen.status < 500 and not stolen.headers["set-cookie"], stolen.status)
+PAGES = "https://payments.example.test"
+# Whatever return_to says, they come back to a page of ours.
+at = "/v1/auth"
+for return_to, page in (("//evil.example", "/"), ("/history?mode=test", "/history?mode=test")):
+    start = test(f"GET {at}/start", f"{at}/start?return_to={urllib.parse.quote(return_to, safe='')}", anonymous=None, ok=(303,), good=lambda a: a.headers["location"].startswith("https://accounts.example/authorize?") and "code_challenge=" in a.headers["location"]
+                 and f"redirect_uri={urllib.parse.quote(PAGES + '/auth/callback', safe='')}" in a.headers["location"])
+    state = re.search(r"state=([^&]+)", start.headers["location"]).group(1)
+    cookie = start.headers["set-cookie"].split(";")[0]
+    test(f"GET {at}/callback", f"{at}/callback?state={state}&code=code-asha-{state[:8]}", anonymous=None, ok=(303,), headers={"cookie": cookie}, good=lambda a: a.headers["location"] == PAGES + page,
+         wrong=[("no state", None, 400, f"{at}/callback"), ("somebody else's state", None, 400, f"{at}/callback?state=other&code=code-asha-9"), ("cancelled", None, 400, f"{at}/callback?state={state}&error=access_denied")])
+    stolen = call("GET", f"{at}/callback?state={state}&code=code-asha-{state[:8]}")
+    check(f"{at}/callback without the browser's own cookie signs nobody in", 400 <= stolen.status < 500 and not stolen.headers["set-cookie"], stolen.status)
 test("POST /v1/auth/slt", "/v1/auth/slt", {"slt": f"slt-asha-{uuid.uuid4().hex}"}, anonymous=None, good=lambda a: a.body["account"]["uuid"] == asha.uuid,
      wrong=[("missing", {}, {"invalid_input"}), ("wrong type", {"slt": 5}, {"invalid_input"}), ("not a token", {"slt": "bad"}, {"invalid_slt"}), ("too long", {"slt": LONG}, 401)])
 test("GET /v1/me", "/v1/me", who=asha, strangers=[(bela, None), (SHOP, 401)], hidden=[asha.uuid], good=lambda a: a.body["account"]["uuid"] == asha.uuid and a.body["admin"] is False)
@@ -151,6 +160,9 @@ browser = {"cookie": f"sp_session={asha.token}; sp_accounts={bela.token}", "orig
 test("GET /v1/auth/accounts", "/v1/auth/accounts", headers=browser, good=lambda a: [x["uuid"] for x in a.body["accounts"]] == [bela.uuid])
 test("POST /v1/auth/switch", "/v1/auth/switch", {"account_uuid": bela.uuid}, headers=browser, good=lambda a: f"sp_session={bela.token}" in " ".join(a.headers.get_all("set-cookie")),
      wrong=[("missing", {}, {"sign_in_ended"}), ("wrong type", {"account_uuid": 5}, {"sign_in_ended"}), ("an account that is not signed in here", {"account_uuid": olga.uuid}, {"sign_in_ended"})])
+test("GET /v1/auth/keep", "/v1/auth/keep?return_to=/budgets", anonymous=None, ok=(303,), headers=browser, good=lambda a: a.headers["location"] == PAGES + "/budgets" and [c.split(";")[0] for c in a.headers.get_all("set-cookie")] == browser["cookie"].split("; "))
+read = [call("GET", "/v1/me", headers={**browser, "origin": origin}) for origin in (PAGES, "https://evil.example", "null")]
+check("Only our own site reads an answer with the browser's cookie", [(a.status, a.headers["access-control-allow-origin"], a.headers["vary"]) for a in read] == [(200, PAGES, "Origin"), (200, None, "Origin"), (200, None, "Origin")], [a.headers["access-control-allow-origin"] for a in read])
 foreign = [call("POST", "/v1/reports", {"message": "x"}, headers=h) for h in ({"cookie": f"sp_session={asha.token}"}, {"cookie": f"sp_session={asha.token}", "origin": "https://evil.example"})]
 check("A change with the browser's cookie needs our own site as its origin", [a.code for a in foreign] == ["origin_required", "invalid_origin"], [a.code for a in foreign])
 leaving = next(turn).sign_in("leaver")
@@ -183,6 +195,45 @@ BALANCE = balance.body["balance_id"]
 test("GET /v1/history", "/v1/history?limit=5", who=asha, strangers=[(bela, None), (uma, None)], hidden=[TOPUP, asha.uuid, BALANCE], good=lambda a: a.body["items"][0]["cents"] == 10_000, wrong=[("mode", None, 422, "/v1/history?mode=real")])
 odd = [call("GET", f"/v1/history?limit={v}&before={v}", who=asha).status for v in ("-5", "abc", str(HUGE), str(10**30))]
 check("Odd page sizes are answered", odd == [200] * 4, odd)
+
+print("\n--- The same Idempotency-Key after signing in again")
+KEY, ORDERED = "idas-first-order", {"cents": 900, "country": "IN", "mode": "test"}
+pretend_of = lambda user: call("GET", "/v1/balance?mode=test", who=user).body["total_cents"]
+ida = next(turn).sign_in("ida")
+first = call("POST", "/v1/topups", ORDERED, ida, key=KEY)
+call("POST", "/v1/auth/logout", {}, ida)
+CHECKS = ("POST /v1/oauth/introspect", "GET /v1/userinfo", "GET /v1/integrations/silicon-payments/me")
+def asking(*args, **kw):
+    """The answer, and how often Accounts and Organizations were asked who this is."""
+    earlier = standin.counts()
+    answer, later = call(*args, **kw), standin.counts()
+    return answer, [later.get(c, 0) - earlier.get(c, 0) for c in CHECKS]
+nobody = {"ended": {"who": ida}, "made up": {"headers": {"authorization": "Bearer made-up"}}, "the account's id": {"headers": {"authorization": f"Bearer account:{ida.uuid}"}},
+          "its old address": {"headers": {"authorization": f"account:{ida.uuid}"}}, "in a cookie": {"headers": {"cookie": f"sp_session=account:{ida.uuid}", "origin": PAGES}}, "none": {}}
+refused = {what: asking("POST", "/v1/topups", ORDERED, key=KEY, **credential) for what, credential in nobody.items()}
+check("Without a live sign-in nobody gets the saved answer, and Accounts is not asked", all(a.status == 401 and a.headers["idempotent-replayed"] is None and asked == [0, 0, 0] for a, asked in refused.values()), {k: (a.status, a.code, asked) for k, (a, asked) in refused.items()})
+ida_again = next(turn).sign_in("ida")
+again, asked_again = asking("POST", "/v1/topups", ORDERED, ida_again, key=KEY)
+check("The same account signed in again gets the first answer, and nothing is added twice",
+      ida_again.token != ida.token and first.body["paid"] is True and (again.status, again.body, again.headers["idempotent-replayed"]) == (first.status, first.body, "true") and pretend_of(ida_again) == 900, f"{pretend_of(ida_again)} cents")
+by_cookie = call("POST", "/v1/topups", ORDERED, key=KEY, headers={"cookie": f"sp_session={ida_again.token}", "origin": PAGES})
+check("So does its browser", by_cookie.body == first.body and by_cookie.headers["idempotent-replayed"] == "true" and pretend_of(ida_again) == 900, by_cookie.status)
+other_body = call("POST", "/v1/topups", {**ORDERED, "cents": 901}, ida_again, key=KEY)
+check("Another change with that key is still refused after signing in again", other_body.code == "idempotency_key_reused" and pretend_of(ida_again) == 900, other_body.code)
+once = call("POST", "/v1/topups", ORDERED, bela, key=KEY)
+check("Another account with the same key makes its own change", once.status == 200 and once.headers["idempotent-replayed"] is None and once.body["topup"]["id"] != first.body["topup"]["id"] and pretend_of(bela) == 900, once.status)
+asked_for = {"kind": "money", "cents": 5, "mode": "test"}
+nox = next(turn).sign_in("si.nox.ida")
+theirs = [call("POST", "/v1/requests", asked_for, user, key="one-key") for user in (nox, ida_again)]
+check("A Silicon and its custodian don't share keys", [a.headers["idempotent-replayed"] for a in theirs] == [None, None] and theirs[0].status == 200 and theirs[0].body != theirs[1].body, [(a.status, a.code) for a in theirs])
+new, asked_new = asking("POST", "/v1/topups", ORDERED, ida_again)
+check("Each change asks Accounts who it is once, and so does a retry", new.status == 200 and asked_new == asked_again == [1, 1, 1], (asked_new, asked_again))
+both = call("POST", "/v1/topups", ORDERED, SHOP, key="proof-and-cookie", headers={"cookie": f"sp_session={ida_again.token}", "origin": PAGES})
+check("An app's proof acts for the app alone, never for the account of a cookie next to it", both.status == 401 and pretend_of(ida_again) == 1800, both)
+race = at_once(*[lambda user=user: next(turn).post("/v1/topups", {**ORDERED, "cents": 1000}, token=user.token, key="at-once") for user in (ida_again, next(turn).sign_in("ida"), next(turn).sign_in("ida"))])
+check("Three sign-ins of one account that send the same key at once make one change", {a.status for a in race} <= {200, 409} and 200 in {a.status for a in race} and pretend_of(ida_again) == 2800, [a.status for a in race])
+lost = call("POST", "/v1/nowhere", {}, key="nowhere")
+check("A change at an unknown address answers 404, without a sign-in too", lost.status == 404 and lost.code == "not_found", lost.status)
 
 print("\n--- Razorpay's messages")
 TESTED.add("POST /v1/razorpay/webhook")
@@ -284,7 +335,7 @@ test("POST /v1/budget/pass", "/v1/budget/pass", {"to": "si:rex", "cents": 200}, 
      wrong=[("missing", {"cents": 5}, 422), ("negative", {"to": "si:rex", "cents": -5}, 422), ("huge", {"to": "si:rex", "cents": HUGE}, 422), ("more than it has", {"to": "si:rex", "cents": 90_000}, 402), ("to itself", {"to": "si:nova", "cents": 5}, 403), ("somebody else's Silicon", {"to": "si:kit", "cents": 5}, {"not_same_custodian"}), ("a Carbon", {"to": "c:asha", "cents": 5}, 403)])
 
 print("\n--- Paying")
-shown = test("GET /v1/checkouts/{id}", f"/v1/checkouts/{checkout}", anonymous=None, good=lambda a: a.body["funding"]["signed_in"] is False and a.body["checkout"]["cents"] == 500, wrong=[("unknown", None, 404, "/v1/checkouts/chk_no")])
+shown = test("GET /v1/checkouts/{id}", f"/v1/checkouts/{checkout}", anonymous=None, good=lambda a: a.body["funding"] == {"signed_in": False, "sign_in_url": f"{PAGES}/auth/start?return_to=/checkout/{checkout}"} and a.body["checkout"]["cents"] == 500, wrong=[("unknown", None, 404, "/v1/checkouts/chk_no")])
 had = cents_of(asha)
 paid = test("POST /v1/checkouts/{id}/pay", f"/v1/checkouts/{checkout}/pay", {}, asha, strangers=[(bela, {"checkout_for_someone_else"}), (nova, {"checkout_for_someone_else"}), (SHOP, 401)], good=lambda a: a.body["paid"] is True and cents_of(asha) == had - 500,
             wrong=[("unknown", {}, 404, "/v1/checkouts/chk_no/pay"), ("as a Silicon with real money", {"as": "si:nova"}, {"test_mode_only"})]).body["payment"]["id"]
@@ -295,6 +346,32 @@ check("Paid is paid: a second payment is refused", 400 <= twice.status < 500 and
 def new_checkout(**fields):
     return call("POST", "/v1/apps/shop/checkouts", {"name": "Something", "cents": 400, **fields}, SHOP).body["checkout"]["id"]
 
+
+# Every key is written out here, so a new column of the table can't reach a buyer or a stranger without this failing.
+SHOWN = {"id", "app_id", "mode", "name", "description", "cents", "kind", "period", "status", "success_url", "cancel_url", "expires_at"}
+OUTSIDE, FUNDING = {"checkout", "seller", "always_shown", "funding"}, {"signed_in", "account", "kind", "pays_from", "have_cents", "covered", "short_cents", "for_another_account", "can_add_money", "country", "min_charge_cents"}
+LOOK = {"app_id", "name", "logo_url", "homepage_url", "colors", "font_family", "heading_font_family", "text", "button", "given"}
+PRIVATE = {"metadata": {"note": "only-the-seller"}, "success_url": "https://shop.example/thanks", "cancel_url": "https://shop.example/back"}
+
+
+def sees(checkout, who, customer=None, another=False, more=()):
+    """What is wrong with what `who` gets of this checkout: the keys, whose it is, and what only the seller may read."""
+    a = call("GET", f"/v1/checkouts/{checkout}", who=who)
+    f, signed_in = a.body["funding"], isinstance(who, User)
+    right = (set(a.body) == OUTSIDE | set(more) and set(a.body["checkout"]) == SHOWN | ({"customer"} if customer else set()) and a.body["checkout"].get("customer") == customer and set(a.body["seller"]) == LOOK
+             and set(f) == (FUNDING if signed_in else {"signed_in", "sign_in_url"}) and f.get("for_another_account", False) is another and not any(x in a.raw for x in ("only-the-seller", "metadata", product, paid)))
+    return [] if right else [f"{who if who is None or isinstance(who, str) else who.name}: {a}"]
+
+
+for_nova, for_milo = (new_checkout(**PRIVATE, mode="test", customer=c) for c in ("si:nova", "c:milo"))
+live_nova, for_all = new_checkout(**PRIVATE, customer="si:nova"), new_checkout(**PRIVATE, kind="subscription", period="month")
+off = [*sees(checkout, None), *sees(checkout, bela, another=True), *sees(checkout, asha, asha.uuid),
+       *sees(for_nova, None), *sees(for_nova, SHOP), *sees(for_nova, nova, nova.uuid), *sees(for_nova, asha, nova.uuid), *sees(for_nova, bela, another=True), *sees(for_nova, rex, another=True),
+       *sees(live_nova, nova, nova.uuid), *sees(live_nova, asha, another=True), *sees(for_milo, olga, milo.uuid), *sees(for_milo, uma, another=True), *sees(for_milo, asha, another=True),
+       *sees(for_all, None, more=["mandate"]), *sees(for_all, bela, more=["mandate"])]
+check("A checkout shows exactly the documented fields: its customer only to that account and, in test mode, to who can pay as it", not off, "; ".join(off)[:1500])
+theirs = call("GET", f"/v1/apps/shop/checkouts/{for_nova}", who=SHOP).body["checkout"]
+check("The seller still reads its own notes and the customer", theirs["metadata"] == PRIVATE["metadata"] and theirs["customer"] == nova.uuid)
 
 race = new_checkout()
 both = at_once(*[lambda c=c: c.post(f"/v1/checkouts/{race}/pay", token=asha.token) for c in (one, two) * 4])
@@ -408,7 +485,7 @@ paid_in(olga, 8000)
 test("GET /v1/org/members", "/v1/org/members", who=olga, strangers=[(asha, {"org_admin_only"}), (milo, {"org_admin_only"}), (nova, {"org_admin_only"}), (uma, None)], hidden=[milo.uuid], good=lambda a: len(a.body["items"]) == 2)
 test("PUT /v1/org/gstin", "/v1/org/gstin", {"gstin": "29ABCDE1234F1Z5"}, olga, strangers=not_manager, wrong=[("missing", {}, 422), ("type", {"gstin": 5}, 422), ("too short", {"gstin": "29A"}, 422), ("too long", {"gstin": LONG}, 422)])
 call("PUT", "/v1/budgets/c:milo", {"cents": 1000}, olga)
-check("A member spends from the org's budget", call("POST", f"/v1/checkouts/{new_checkout(cents=300)}/pay", {}, milo).status == 200 and cents_of(asha) and int(sql("SELECT cents FROM balances WHERE owner_id='org_acme'")) == 7700)
+check("A member spends from the org's budget", call("POST", f"/v1/checkouts/{new_checkout(cents=300)}/pay", {}, milo).status == 200 and cents_of(asha) and int(sql("SELECT cents FROM balances WHERE owner_id='org_acme' AND mode='live'")) == 7700)
 test("GET /v1/org/spending", "/v1/org/spending?days=7", who=olga, strangers=[(uma, None), *not_manager], hidden=["c:milo"], good=lambda a: a.body["by_member"][0]["label"] == "c:milo", wrong=[("mode", None, 422, "/v1/org/spending?mode=real")])
 test("POST /v1/org/app-funds", "/v1/org/app-funds", {"app_id": "shop", "cents": 2000}, olga, strangers=[(asha, {"org_only"}), *not_manager], good=lambda a: a.body["balance_cents"] == 5700,
      wrong=[("missing", {}, 422), ("negative", {"app_id": "shop", "cents": -5}, 422), ("huge", {"app_id": "shop", "cents": HUGE}, 422), ("more than the balance", {"app_id": "shop", "cents": 90_000}, 402), ("unknown app", {"app_id": "ghost", "cents": 5}, 404), *[(w, {"app_id": "shop", "cents": 5, **b}, c) for w, b, c in missing]])
@@ -431,7 +508,7 @@ sql(f"UPDATE outbox SET sent_at=1 WHERE sent_at IS NULL; UPDATE deliveries SET s
     f"UPDATE requests SET expires_at=1 WHERE id=(SELECT id FROM requests WHERE status='open' LIMIT 1);"
     f"UPDATE auto_topups SET next_at={NOW}+3600,reminded_for=NULL WHERE status='active'; UPDATE subscriptions SET period_end={NOW}+3600,reminded_for=NULL WHERE id='{late_sub}'")
 open_request = call("POST", "/v1/requests", {"kind": "money", "cents": 50}, nova).body["request"]["id"]
-old_checkout, old_flow = new_checkout(), call("GET", "/auth/start")
+old_checkout, old_flow = new_checkout(), call("GET", "/v1/auth/start")
 sql(f"UPDATE requests SET expires_at=1 WHERE id='{open_request}'; UPDATE checkouts SET expires_at=1 WHERE id='{old_checkout}'; UPDATE oauth_flows SET created_at=1")
 lost = call("POST", "/v1/topups", {"cents": 1100, "country": "IN"}, asha).body
 standin.pay(lost["razorpay"]["order_id"], "captured")
@@ -467,6 +544,18 @@ charges = len([c for c in standin.log("charge") if c["notes"].get("subscription_
 sql(f"UPDATE subscriptions SET past_due_since=past_due_since-4*86400,period_end=period_end-4*86400 WHERE id='{broke}'")
 call("POST", "/v1/dev/tick")
 check("A renewal nobody can pay is charged once, becomes past due, and ends after 3 days", overdue == "past_due" and charges == 1 and sql(f"SELECT status FROM subscriptions WHERE id='{broke}'") == "cancelled", f"{overdue}, {charges} charge")
+# That one has a card's approval with a limit, and `reminded_for` is given a value: nothing of it may reach the seller. Every key is written out, so a new column can't either.
+SOLD = {"id", "app_id", "mode", "product_id", "name", "cents", "period", "subscriber", "subscriber_id", "subscriber_kind", "via_budget", "status", "cancel_at_period_end", "period_start", "period_end",
+        "past_due_since", "cancelled_at", "cancel_reason", "metadata", "created_at"}
+sql(f"UPDATE subscriptions SET reminded_for=5 WHERE id='{broke}'")
+events = {e["type"]: json.loads(e["body"])["data"] for e in rows(f"SELECT type,body FROM deliveries WHERE type LIKE 'subscription.%' AND type<>'subscription.renewed' AND body LIKE '%{broke}%' ORDER BY seq")}
+check("The seller's subscription events hold exactly the documented fields", set(events) == {"subscription.created", "subscription.past_due", "subscription.cancelled"} and all(set(d) == SOLD and d["subscriber_id"] == "c:poor" for d in events.values()), {k: sorted(set(d) ^ SOLD) for k, d in events.items()})
+reads = {"list": next(s for s in call("GET", "/v1/apps/shop/subscriptions?limit=500", who=SHOP).body["items"] if s["id"] == broke), "customer": call("GET", "/v1/apps/shop/customers/c:poor", who=SHOP).body["subscriptions"][0],
+         "cancel": call("POST", f"/v1/apps/shop/subscriptions/{broke}/cancel", {}, SHOP).body["subscription"], "renew": call("POST", f"/v1/apps/shop/subscriptions/{test_sub}/renew", {"fail": True}, SHOP).body["subscription"]}
+more = {"list": {"subscriber_name"}}
+check("So do the seller's own reads, and the list adds the subscriber's name", all(set(s) == SOLD | more.get(k, set()) for k, s in reads.items()), {k: sorted(set(s) ^ SOLD) for k, s in reads.items()})
+own = [call("GET", "/v1/subscriptions", who=poor).body["items"][0], call("POST", f"/v1/subscriptions/{broke}/cancel", {}, poor).body["subscription"]]
+check("The subscriber still sees what its own page shows", all({"via_budget", "renews_from_card_or_upi", "subscriber_id", "period_end", "past_due_since", "cancelled_at"} <= set(s) for s in own) and own[0]["seller_name"] == "The Shop", [sorted(s) for s in own])
 standin.set(charge_status="captured")
 standin.reset()
 test("DELETE /v1/auto-topup", "/v1/auto-topup", None, asha, strangers=not_manager, good=lambda a: a.body == {"auto_topup": {"status": "off"}})
@@ -550,6 +639,75 @@ sold = call("GET", f"{demo}/products", who=asha)
 others = [call(m, f"{demo}/{p}", b, who).code for m, p, b, who in (("GET", "products", None, bela), ("POST", "checkouts", {"name": "x", "cents": 5}, bela), ("GET", "payments", None, nova))]
 no = [call(m, f"{demo}/{p}", b, asha).code for m, p, b in (("POST", "seller/request", {"sells": "x"}), ("PUT", "payout-details", DETAILS), ("PUT", "webhook", {"url": "https://example.test"}), ("GET", "products?mode=live", None))]
 check("Everybody has one of their own, others can't open it, and it never takes real money", len(sold.body["items"]) == 3 and others == ["not_your_demo"] * 3 and no == ["demo_only"] * 4, f"{others} {no}")
+
+print("\n--- When Accounts is asked whether a sign-in is live")
+# Each copy remembers by itself, so all of this goes to one of them, and `live` counts its questions.
+def live(*args, **kw):
+    earlier = standin.counts().get(CHECKS[0], 0)
+    answer = one.call(*args, **kw)
+    return answer, standin.counts().get(CHECKS[0], 0) - earlier
+def remembered(user):
+    """The copy knows this sign-in, and doesn't ask about it again to read."""
+    one.get("/v1/balance", token=user.token)
+    return live("GET", "/v1/me", token=user.token)[1] == 0
+def at(route):
+    method, path = route.split()
+    return method, re.sub(r"\{\w+\}", "none", path)
+OUTSIDE = {"POST /v1/auth/slt", "POST /v1/auth/logout", "POST /v1/auth/switch", "POST /v1/razorpay/webhook", "POST /v1/dev/clock", "POST /v1/dev/tick"}
+CHANGES = sorted(r for r in ROUTES if not r.startswith("GET ") and r not in OUTSIDE)
+OPEN = {f"GET {p}" for p in ("/healthz", "/health", "/readyz", "/v1/meta", "/v1/auth/start", "/v1/auth/callback", "/v1/auth/keep", "/v1/auth/accounts", "/v1/dev/outbox")}
+check("Every GET that knows who is calling only reads, but for those that need no live sign-in", {r for r in ROUTES if r.startswith("GET ")} == READS | OPEN and not READS & OPEN, sorted({r for r in ROUTES if r.startswith("GET ")} ^ (READS | OPEN)))
+
+for name, pages in (("asha", ("me", "balance", "subscriptions", "history", "requests?status=open", "budgets", "topups", "payments", "auto-topup", "quote?cents=500&country=IN")),
+                    ("arun", ("me", "apps", *(f"apps/shop/{p}" for p in ("seller", "products", "payments", "customers", "earnings", "payouts", "deliveries", "webhook", "analytics"))))):
+    fresh, earlier = one.sign_in(name), standin.counts()
+    first = at_once(*[lambda p=p: one.get(f"/v1/{p}", token=fresh.token) for p in pages])
+    between = standin.counts()
+    then = at_once(*[lambda p=p: one.get(f"/v1/{p}", token=fresh.token) for p in pages])
+    cost = [[b.get(c, 0) - a.get(c, 0) for c in CHECKS] for a, b in ((earlier, between), (between, standin.counts()))]
+    check(f"{len(pages)} reads of a page at once as {name} ask once whether the sign-in is live, and the next {len(pages)} not at all", {a.status for a in first + then} == {200} and [c[0] for c in cost] == [1, 0], f"live, profile, org: {cost}")
+
+vera = one.sign_in("vera")
+known = remembered(vera)
+asked = {r: live(*at(r), token=vera.token, **({} if r in READS else {"body": {}})) for r in sorted(READS) + CHANGES}
+costs = {r: n for r, (_, n) in asked.items() if n != (0 if r in READS else 1)}
+check(f"With a remembered sign-in each of the {len(CHANGES)} changes asks live, and none of the {len(READS)} reads", known and not costs and all(a.status < 500 for a, _ in asked.values()), costs or {a.status for a, _ in asked.values()})
+
+tess = one.sign_in("si.tess")
+assert call("PUT", "/v1/budgets/si:tess", {"mode": "test", "cents": 500, "kind": "shared", "cadence": "monthly"}, asha).status == 200
+known = one.get("/v1/balance?mode=test", token=tess.token).status == 200 and remembered(tess)
+sql(f"UPDATE budgets SET period='2000-01',spent_cents=300 WHERE holder='{tess.uuid}'")
+filled = [live("GET", "/v1/balance?mode=test", token=tess.token) for _ in range(2)]
+check("A read that has to fill a monthly budget first asks live, and only then", known and [(a.status, n) for a, n in filled] == [(200, 1), (200, 0)]
+      and sql(f"SELECT spent_cents FROM budgets WHERE holder='{tess.uuid}'") == "0" and sql(f"SELECT count(*) FROM history WHERE kind='budget_filled' AND subject='{tess.uuid}'") == "1", [(a.status, n) for a, n in filled])
+
+def refuses(user, status):
+    """Every change, right now and at this copy: what isn't answered with `status` after asking live, or leaves something behind."""
+    before, answers = sql(STATE), {r: live(*at(r), body={}, token=user.token) for r in CHANGES}
+    kept = sql(f"SELECT count(*) FROM operations WHERE scope='account:{user.uuid}'")
+    # A question that gets no answer is asked again a few times.
+    return {r: (a.status, n) for r, (a, n) in answers.items() if a.status != status or n < 1 or n > 1 and status != 503} or (sql(STATE) != before or kept != "0") and "something was saved"
+una = one.sign_in("una")
+known = remembered(una)
+standin.sign_out(una)
+wrong = refuses(una, 401)
+check("Right after a sign-out no change is accepted", known and not wrong, wrong)
+check("And what was remembered is forgotten: a read asks again", live("GET", "/v1/me", token=una.token)[0].status == 401)
+
+standin.set(feed="down")
+zoe, yara = one.sign_in("zoe"), one.sign_in("yara")
+known = remembered(zoe) and remembered(yara)
+standin.sign_out(zoe)
+wrong = refuses(zoe, 401)
+check("Nor while sign-outs aren't pushed", known and not wrong, wrong)
+standin.set(accounts="down")
+wrong = [refuses(user, 503) for user in (yara, zoe)]
+down = one.post("/v1/topups", ORDERED, token=yara.token, key=KEY)
+reading = one.get("/v1/me", token=yara.token)
+check("While Accounts is down every change answers 503, also with a remembered sign-in", wrong == [False, False] and down.code == reading.code == "accounts_unavailable" and down.status == reading.status == 503, f"{wrong} {down} {reading}")
+standin.set(accounts="up", feed="up")
+later = one.post("/v1/topups", ORDERED, token=yara.token, key=KEY)
+check("And afterwards the same key works", later.status == 200 and not later.headers["idempotent-replayed"], later)
 
 print("\n--- Development only")
 test("GET /v1/dev/outbox", "/v1/dev/outbox", anonymous=None)

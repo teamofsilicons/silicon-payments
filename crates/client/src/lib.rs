@@ -18,7 +18,7 @@
 //! let payments = Client::new(BACKEND_URL)?.proof(proof_token);
 //!
 //! // 1. Once: a product. Prices are in cents of dollars and never change (make a new product instead).
-//! let product = payments.create_product("my-app", &json!({"name": "100 credits", "cents": 400})).await?;
+//! let product = payments.create_product("my-app", &json!({"name": "100 credits", "cents": 400, "mode": "test"})).await?;
 //!
 //! // 2. Per purchase: a checkout. Send a Carbon to `url`; give a Silicon the `for_silicons` command.
 //! let checkout = payments
@@ -27,7 +27,8 @@
 //!         "product_id": product["product"]["id"],
 //!         "customer": "c:asha",                       // optional: only this account can pay it
 //!         "success_url": "https://my-app.example/thanks",
-//!         "metadata": {"order": "1017"}
+//!         "metadata": {"order": "1017"},
+//!         "mode": "test"                             // "live" once the app is approved
 //!     }))
 //!     .await?;
 //! println!("{} or: {}", checkout["url"], checkout["for_silicons"]);
@@ -88,7 +89,8 @@
 //! - Money is whole cents of dollars (`cents`). There are no fractions of a cent anywhere.
 //! - Every change carries an `Idempotency-Key`. This package makes a new one per call; pass your own with
 //!   [`Client::with_key`] when you retry, and the change happens once.
-//! - `mode` is `"live"` or `"test"`. Test mode is pretend money and works before a seller is approved.
+//! - `mode` is `"live"` or `"test"`. Test mode is pretend money and works before a seller is approved. A body without
+//!   `mode` means live, real money. Only a seller that can't take real money yet gets test. So always send it.
 //! - Errors are precise: [`Error::code`] is stable, `message` says what and why, `hint` says what to do.
 //! - This package has what Carbons, Silicons, orgs and sellers do. It has nothing for Team of Silicons admins.
 use hmac::{Hmac, Mac};
@@ -165,7 +167,8 @@ impl Client {
     pub fn proof(&self, proof_token: &str) -> Self {
         Self { auth: Some(format!("Proof {proof_token}")), ..self.clone() }
     }
-    /// Use your own idempotency key for the next change, so a retry of it happens once.
+    /// A copy that sends your own idempotency key, so a retry of a change happens once. Use it for one change only.
+    /// The key belongs to the account or app: a retry can come with a newer session or proof.
     pub fn with_key(&self, key: &str) -> Self {
         Self { key: Some(key.to_owned()), ..self.clone() }
     }

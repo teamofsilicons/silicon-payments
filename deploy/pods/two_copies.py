@@ -155,11 +155,11 @@ kinds = collections.Counter(e["what"] for e in standin.log())
 check("1 Both refresh the same expired sign-in at the same moment, 3 times: each refreshed once, still signed in",
       all(a.status == 200 for a in answers) and kinds["refresh"] == 3 and not kinds["family_ended"] and not kinds["refresh_conflict"], f"36 requests, {kinds['refresh']} refreshes, {kinds['family_ended']} sign-ins ended")
 
-started = one.get("/auth/start?return_to=/history")
+started = one.get("/v1/auth/start?return_to=/history")
 state = urllib.parse.parse_qs(urllib.parse.urlsplit(started.headers["location"]).query)["state"][0]
 cookie = started.headers["set-cookie"].split(";")[0]
 standin.reset()
-back = at_once(*[lambda c=c: c.get(f"/auth/callback?state={state}&code=code-asha-{state[:6]}", headers={"cookie": cookie}) for c in both * 2])
+back = at_once(*[lambda c=c: c.get(f"/v1/auth/callback?state={state}&code=code-asha-{state[:6]}", headers={"cookie": cookie}) for c in both * 2])
 sessions = {re.search(r"sp_session=([^;]+)", " ".join(a.headers.get_all("set-cookie") or [])).group(1) for a in back if a.status == 303}
 check("1 A browser sign-in started at copy 1 and finished at both at once makes one session",
       [a.status for a in back] == [303] * 4 and len(sessions) == 1 and len(standin.log("exchange")) == 1, f"{[a.status for a in back]}, {len(sessions)} session, {len(standin.log('exchange'))} exchange")

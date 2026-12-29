@@ -16,14 +16,20 @@ Anybody can sign in: 'slt-asha-1' and 'code-asha-1' sign in the Carbon c:asha, '
   POST /control/set        {"delay_ms": 50, "charge_wait": 8, "charge_status": "created", "refuse_receipts": true,
                             "orgs": {"olga": {"org_id": "org_1", "name": "Acme", "admin": true}}, "authors": {"shop": ["arun"]},
                             "hook_fails": 2, "refund_status": "refused", "refunds_left": 1, "refund_wait": 1,
-                            "check_wait": 3, "clock": 86400}: a slow answer to the daily check, and payments made a day from now
+                            "check_wait": 3, "clock": 86400}: a slow answer to the daily check, and payments made a day from now.
+                           {"accounts": "down"}: Silicon Accounts answers nothing about tokens. {"feed": "down"}: it doesn't
+                           push sign-outs
   POST /control/pay        {"order_id", "status"}: somebody pays an order at Razorpay's checkout
   POST /control/payment    {"id", "status"}: what Razorpay shows for a payment from now on
+  POST /control/sign-out   {"name": "asha"}: every sign-in of this account ends at Silicon Accounts
 """
 import argparse
+import base64
 import collections
 import datetime
+import hashlib
 import json
+import queue
 import re
 import secrets
 import socket
@@ -36,7 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 LOCK = threading.RLock()
 COUNTS, LOG = collections.Counter(), []
 SETTINGS = {"delay_ms": 0, "charge_wait": 0, "charge_status": "captured", "refuse_receipts": False,
-            "orgs": {}, "authors": {}, "hook_fails": 0, "refund_status": "processed", "refunds_left": None, "refund_wait": 0, "check_wait": 0, "clock": 0}
+            "orgs": {}, "authors": {}, "hook_fails": 0, "refund_status": "processed", "refunds_left": None, "refund_wait": 0, "check_wait": 0, "clock": 0, "accounts": "up", "feed": "up"}
 APPS = {"shop": "Shop", "rival": "Rival", "silicon-payments": "Silicon Payments"}
 ACCOUNTS, ACCESS, REFRESH, ANSWERS = {}, {}, {}, {}
 ORDERS, PAYMENTS, REFUNDS = {}, {}, []
@@ -64,6 +70,46 @@ def stamp(seconds):
 
 # ---- Silicon Accounts
 
+class Key:
+    """Signs access tokens with Ed25519 (RFC 8032), which Python doesn't bring along. For made-up tokens only."""
+    P, L = 2**255 - 19, 2**252 + 27742317777372353535851937790883648493
+    D = -121665 * pow(121666, -1, P) % P
+    Y = 4 * pow(5, -1, P) % P
+    X = 15112221349535400772501151409588531511454012693041857206046113283949847762202
+
+    def __init__(self):
+        seed = hashlib.sha512(secrets.token_bytes(32)).digest()
+        self.a, self.prefix = int.from_bytes(seed[:32], "little") & ((1 << 254) - 8) | (1 << 254), seed[32:]
+        self.public = self.times(self.a)
+
+    def times(self, n):
+        """n times the base point, as 32 bytes."""
+        P, D = self.P, self.D
+        def add(p, q):
+            a, b, c, d = (p[1] - p[0]) * (q[1] - q[0]) % P, (p[1] + p[0]) * (q[1] + q[0]) % P, 2 * p[3] * q[3] * D % P, 2 * p[2] * q[2] % P
+            e, f, g, h = b - a, d - c, d + c, b + a
+            return e * f % P, g * h % P, f * g % P, e * h % P
+        sum_, point = (0, 1, 1, 0), (self.X, self.Y, 1, self.X * self.Y % P)
+        while n:
+            if n & 1:
+                sum_ = add(sum_, point)
+            point, n = add(point, point), n >> 1
+        z = pow(sum_[2], -1, P)
+        return (sum_[1] * z % P | (sum_[0] * z % P & 1) << 255).to_bytes(32, "little")
+
+    def sign(self, text):
+        number = lambda *parts: int.from_bytes(hashlib.sha512(b"".join(parts)).digest(), "little") % self.L
+        r = number(self.prefix, text)
+        point = self.times(r)
+        return point + ((r + number(point, self.public, text) * self.a) % self.L).to_bytes(32, "little")
+
+
+def b64(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=")
+
+
+KEY, ISSUER = Key(), "https://accounts.example"
+
 def account(name):
     """'asha' is a Carbon, 'si.nova' a Silicon of c:asha, 'si.kit.bela' a Silicon of c:bela."""
     with LOCK:
@@ -78,18 +124,81 @@ def account(name):
 
 
 def signed_in(name, family):
-    access, refresh = "access-" + secrets.token_hex(12), "refresh-" + secrets.token_hex(12)
+    who, now = account(name), int(time.time())
+    claims = {"iss": ISSUER, "aud": "silicon-payments", "sub": who["uuid"], "exp": now + 1800, "iat": now, "nbf": now, "jti": secrets.token_hex(12), "kind": who["kind"],
+              "id": who["id"], "mid": f"silicon-payments:{who['uuid']}", "fid": family, "scope": "profile email timezone"}
+    text = b".".join(b64(json.dumps(part).encode()) for part in ({"alg": "EdDSA", "typ": "JWT", "kid": "standin"}, claims))
+    access, refresh = (text + b"." + b64(KEY.sign(text))).decode(), "refresh-" + secrets.token_hex(12)
     with LOCK:
-        ACCESS[access] = REFRESH[refresh] = {"name": name, "family": family, "used": False}
+        ACCESS[access] = REFRESH[refresh] = {"name": name, "family": family, "used": False, "exp": claims["exp"]}
     return {"access_token": access, "token_type": "Bearer", "expires_in": 1800, "access_token_expires_at": stamp(1800), "refresh_token": refresh}
 
 
 FAMILIES_ENDED, USED = set(), set()
+SIGN_OUTS, LISTENING = [], set()
+
+
+def end(family, name):
+    """The sign-in ends, and whoever listens for sign-outs hears of it."""
+    with LOCK:
+        FAMILIES_ENDED.add(family)
+        SIGN_OUTS.append(account(name)["uuid"])
+        for listener in LISTENING:
+            listener.put(len(SIGN_OUTS))
+
+
+def there():
+    if SETTINGS["accounts"] == "down":
+        raise Refused(503, {"error": {"code": "unavailable", "message": "Silicon Accounts is down."}})
+
+
+@route("GET", "/.well-known/jwks.json")
+def jwks(call):
+    there()
+    return {"keys": [{"kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig", "kid": "standin", "x": b64(KEY.public).decode()}]}
+
+
+@route("GET", "/v1/events/stream")
+def sign_outs(call):
+    """Pushes sign-outs until the feed goes down. A receiver starts with what happens next."""
+    say = queue.SimpleQueue()
+    with LOCK:
+        if SETTINGS["feed"] == "down":
+            raise Refused(503, {"error": {"code": "unavailable", "message": "No feed now."}})
+        LISTENING.add(say)
+        told = len(SIGN_OUTS)
+    try:
+        call.close_connection = True
+        call.send_response(200)
+        call.send_header("content-type", "text/event-stream")
+        call.send_header("connection", "close")
+        call.end_headers()
+        call.wfile.write(b"event: reset\ndata: {}\nid: %d\n\nevent: ready\ndata: {}\n\n" % told)
+        while True:
+            try:
+                last = say.get(timeout=15)
+            except queue.Empty:
+                call.wfile.write(b": heartbeat\n\n")
+                continue
+            if last is None:
+                return STREAMED
+            for told in range(told + 1, last + 1):
+                call.wfile.write(b'event: signed_out\ndata: {"account_uuid":"%s"}\nid: %d\n\n' % (SIGN_OUTS[told - 1].encode(), told))
+    except OSError:
+        return STREAMED
+    finally:
+        with LOCK:
+            LISTENING.discard(say)
+
+
+@route("POST", "/v1/events/ack")
+def acknowledge(call):
+    return {}
 
 
 @route("GET", "/.well-known/openid-configuration")
 def discovery(call):
-    return {"issuer": "https://accounts.example", "authorization_endpoint": "https://accounts.example/authorize",
+    return {"issuer": ISSUER, "authorization_endpoint": "https://accounts.example/authorize",
             "token_endpoint": "https://accounts.example/v1/oauth/token", "jwks_uri": "https://accounts.example/.well-known/jwks.json"}
 
 
@@ -110,7 +219,7 @@ def token(call):
             if not old or old["family"] in FAMILIES_ENDED:
                 raise Refused(400, {"error": "invalid_grant", "error_description": "This sign-in has ended."})
             if old["used"]:
-                FAMILIES_ENDED.add(old["family"])
+                end(old["family"], old["name"])
                 log("family_ended", name=old["name"])
                 raise Refused(400, {"error": "invalid_grant", "error_description": "This refresh token was used before."})
             old["used"] = True
@@ -139,19 +248,21 @@ def holder(access):
 
 @route("POST", "/v1/oauth/introspect")
 def introspect(call):
+    there()
     found = holder(dict(urllib.parse.parse_qsl(call.body.decode())).get("token"))
-    return {"active": bool(found), **({"sub": account(found["name"])["uuid"]} if found else {})}
+    return {"active": bool(found), **({"sub": account(found["name"])["uuid"], "exp": found["exp"], "token_type": "access_token"} if found else {})}
 
 
 @route("POST", "/v1/oauth/revoke")
 def revoke(call):
     found = holder(dict(urllib.parse.parse_qsl(call.body.decode())).get("token"))
     if found:
-        FAMILIES_ENDED.add(found["family"])
+        end(found["family"], found["name"])
     return {}
 
 
 def bearer(call):
+    there()
     found = holder(call.headers.get("authorization", "").removeprefix("Bearer "))
     if not found:
         raise Refused(401, {"error": {"code": "invalid_token", "message": "Sign in."}})
@@ -425,7 +536,11 @@ def read_log(call):
 
 @route("POST", "/control/set")
 def change(call):
-    SETTINGS.update(json.loads(call.body))
+    with LOCK:
+        SETTINGS.update(json.loads(call.body))
+        if SETTINGS["feed"] == "down":
+            for listener in LISTENING:
+                listener.put(None)
     return SETTINGS
 
 
@@ -440,6 +555,17 @@ def show_payment(call):
     body = json.loads(call.body)
     PAYMENTS[body["id"]]["status"] = body["status"]
     return PAYMENTS[body["id"]]
+
+
+@route("POST", "/control/sign-out")
+def sign_out(call):
+    name = json.loads(call.body)["name"]
+    for family in {s["family"] for s in list(ACCESS.values()) if s["name"] == name} - FAMILIES_ENDED:
+        end(family, name)
+    return {}
+
+
+STREAMED = object()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -466,6 +592,8 @@ class Handler(BaseHTTPRequestHandler):
                 break
         else:
             COUNTS[f"unknown: {self.command} {path}"] += 1
+        if body is STREAMED:
+            return
         raw = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("content-type", "application/json")

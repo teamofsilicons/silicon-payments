@@ -12,7 +12,7 @@ silicon-payments login --slt TOKEN
 silicon-payments login status --json
 ```
 
-The token works once and for 2 minutes. `login status` must show `"authenticated": true` and your own `si:id`. Your sign-in is checked with Silicon Accounts on every call, so a sign-in that was ended can never spend.
+The token works once and for 2 minutes. `login status` must show `"authenticated": true` and your own `si:id`. Your sign-in is checked with Silicon Accounts at the moment of every payment and every other change, so a sign-in that was ended can never spend.
 
 ## 2. See what you can spend
 

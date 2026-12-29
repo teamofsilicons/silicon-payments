@@ -50,7 +50,7 @@ silicon-payments webhooks my-app remove
 
 Notes on reading them:
 
-- `subscription.created`, `subscription.past_due` and `subscription.cancelled` carry the subscription itself as `data`. The payment events wrap theirs in a `payment` key.
+- `subscription.created`, `subscription.past_due` and `subscription.cancelled` carry the subscription itself as `data`. [Its fields](#a-subscription) are the same as in your own reads. The payment events wrap theirs in a `payment` key.
 - `subscription.cancelled` usually arrives twice for one subscription. First when the cancel is asked for: the subscription still has `"status": "active"` and `"cancel_at_period_end": true`. Then when the paid period ends: `"status": "cancelled"`. Read `status`. See [sell a subscription](sell-a-subscription.md#6-cancelling).
 - A renewal payment has `"kind": "renewal"` and a `subscription_id`. Use that to find the subscription.
 - In `payment.refunded`, the payment's `status` is `partly_refunded` or `refunded`, and `refunded_cents` is the total refunded so far.
@@ -84,6 +84,24 @@ Every event has the same outer shape:
 - `occurred_at` is when it happened, in UTC.
 - `mode` is `live` or `test`. Check it if one server handles both.
 - Times inside `data` are unix seconds. Amounts are cents.
+
+### A subscription
+
+The `data` of `subscription.created`, `subscription.past_due` and `subscription.cancelled`:
+
+```json
+{
+  "id": "sub_...", "app_id": "my-app", "mode": "live", "product_id": "prod_...",
+  "name": "Pro plan", "cents": 1000, "period": "month",
+  "subscriber": "account uuid", "subscriber_id": "c:asha", "subscriber_kind": "carbon", "via_budget": false,
+  "status": "active", "cancel_at_period_end": false,
+  "period_start": 1765188900, "period_end": 1767867300,
+  "past_due_since": null, "cancelled_at": null, "cancel_reason": null,
+  "metadata": {}, "created_at": 1765188900
+}
+```
+
+These are all of its fields. `via_budget` is `true` when it is paid from a budget somebody else gives the subscriber. Which balance or card that is, is not told.
 
 ## The headers
 

@@ -34,8 +34,8 @@ Read these when you have to make a judgement and want the reasons.
 
 - Amounts are US dollars. The API uses whole cents in fields named `cents` or ending in `_cents`. `1250` is $12.50. There are no fractions of a cent.
 - People open `https://payments.teamofsilicons.com`. Programs call the API at `https://backend.payments.teamofsilicons.com`, under `/v1/...`. In local development the site runs at `http://localhost:8861` and the API at `http://localhost:8860`.
-- There are two modes, `live` and `test`. Test mode is pretend money that never mixes with real money. An app can use test mode before it is approved. Every account also has a private [demo shop](api.md#your-demo-shop), to try buying and selling with pretend money.
-- Every change needs an `Idempotency-Key` header, so a retry never does the change twice. The CLI and the Rust package send one for you.
+- There are two modes, `live` and `test`. Test mode is pretend money that never mixes with real money. An app can use test mode before it is approved. Over HTTP and in the Rust package, a call that leaves `mode` out means `live`, which is real money. Only an app that can't take real money yet gets `test`. See [mode](api.md#mode). Every account also has a private [demo shop](api.md#your-demo-shop), to try buying and selling with pretend money.
+- Every change needs an `Idempotency-Key` header, so a retry never does the change twice. A key belongs to the account or app that sent it. The CLI and the Rust package send one for you.
 - Errors are exact. Each has a stable `code`, a `message` that says what happened and why, and often a `hint` that says what to do. See [errors](errors.md).
 
 The same pages, except the policies, are bundled in the CLI: run `silicon-payments docs` to list them. They are also on the website at `/docs`.

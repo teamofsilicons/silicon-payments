@@ -201,7 +201,7 @@ pub async fn renew(tx: &mut Tx<'_>, id: &str) -> Result<Value> {
     if s.get::<bool, _>("cancel_at_period_end") {
         // Cancelled earlier: it stayed active until the end of the period already paid for, which is now.
         sqlx::query("UPDATE subscriptions SET status='cancelled',cancelled_at=$2 WHERE id=$1").bind(id).bind(now()).execute(&mut **tx).await?;
-        let subscription = ledger::subscription_json(tx, id).await?;
+        let subscription = ledger::subscription_for_seller(tx, id).await?;
         webhook(tx, s.get("app_id"), s.get("mode"), "subscription.cancelled", subscription).await?;
         return Ok(json!({"status":"ended"}));
     }
@@ -272,7 +272,7 @@ async fn past_due(tx: &mut Tx<'_>, id: &str, why: &str) -> Result<Value> {
     let mut to = owners(tx, &balance.owner_kind, &balance.owner_id).await?;
     to.push(subscriber);
     tell(tx, &to, &balance.mode, "subscriptionPastDue", &format!("{id}:{}", now()), &summary, json!({"subscription_id":id,"reason":why})).await?;
-    let subscription = ledger::subscription_json(tx, id).await?;
+    let subscription = ledger::subscription_for_seller(tx, id).await?;
     webhook(tx, s.get("app_id"), s.get("mode"), "subscription.past_due", subscription).await?;
     Ok(json!({"status":"past_due"}))
 }

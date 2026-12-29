@@ -16,7 +16,7 @@ use aes_gcm::{
 use axum::{
     Json, Router,
     body::Body,
-    extract::{Request, State},
+    extract::{MatchedPath, Request, State},
     http::{HeaderMap, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -25,7 +25,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use silicon_accounts_client::{AccountsClient, AppClient};
+use silicon_accounts_client::{AccountsClient, AppClient, TokenChecker};
 use sqlx::{Acquire, PgPool, Row};
 use std::sync::{
     Arc,
@@ -40,6 +40,8 @@ pub type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 pub struct App {
     db: PgPool,
     accounts: AccountsClient,
+    /// Whether a sign-in is live. Only `auth::actor` asks it.
+    sign_ins: TokenChecker,
     http: reqwest::Client,
     config: Arc<Config>,
     life: pod::Life,
@@ -331,31 +333,13 @@ async fn serve() -> anyhow::Result<()> {
     let connections = number("PAYMENTS_DB_CONNECTIONS", 5, 2..=100)?;
     let drain = number("PAYMENTS_DRAIN_SECONDS", 5, 0..=15)?;
     let app = App {
+        sign_ins: TokenChecker::new(accounts.clone(), APP_ID, cfg.app_secret.as_str()),
         accounts,
         http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?,
         db: database(connections)?,
         config: Arc::new(cfg),
         life: pod::Life::new(),
     };
-    let docs = format!("See {}/docs/api.", app.config.endpoints.pages);
-    let not_found = move || std::future::ready(Error::new(404, "not_found", "This API endpoint does not exist.").hint(docs));
-    let router = Router::new()
-        .route("/healthz", get(healthy))
-        .route("/readyz", get(ready))
-        .route("/v1/meta", get(meta))
-        .route("/v1/dev/clock", post(dev_clock))
-        .route("/v1/dev/tick", post(dev_tick))
-        .route("/v1/dev/outbox", get(dev_outbox))
-        .merge(auth::routes())
-        .merge(api::routes())
-        .merge(seller::routes())
-        .merge(admin::routes())
-        .fallback(not_found)
-        .layer(axum::middleware::from_fn_with_state(app.clone(), idempotent))
-        .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
-        .layer(axum::middleware::from_fn_with_state(app.clone(), auth::protect))
-        .layer(axum::middleware::from_fn_with_state(app.clone(), counted))
-        .with_state(app.clone());
     let listener = tokio::net::TcpListener::bind(env("PAYMENTS_BIND", "0.0.0.0:8080")).await?;
     tracing::info!(address=%listener.local_addr()?, environment = app.config.environment, "Silicon Payments listening");
     if !timer {
@@ -370,7 +354,7 @@ async fn serve() -> anyhow::Result<()> {
         }
     });
     let (close, closed) = tokio::sync::oneshot::channel::<()>();
-    let mut server = tokio::spawn(axum::serve(listener, router).with_graceful_shutdown(async { closed.await.unwrap_or(()) }).into_future());
+    let mut server = tokio::spawn(axum::serve(listener, router(app.clone())).with_graceful_shutdown(async { closed.await.unwrap_or(()) }).into_future());
     tokio::select! {
         _ = stop => {}
         ended = &mut server => { ended??; anyhow::bail!("The server stopped listening by itself") }
@@ -393,6 +377,67 @@ async fn serve() -> anyhow::Result<()> {
     anyhow::ensure!(finished, "Stopped with work still running after {} seconds", pod::STOP_WITHIN.as_secs());
     tracing::info!("Stopped");
     Ok(())
+}
+fn router(app: App) -> Router {
+    let docs = format!("See {}/docs/api.", app.config.endpoints.pages);
+    let not_found = move || std::future::ready(Error::new(404, "not_found", "This API endpoint does not exist.").hint(docs));
+    Router::new()
+        .route("/healthz", get(healthy))
+        // The same answer for people and tools. No counts: it is public.
+        .route("/health", get(healthy))
+        .route("/readyz", get(ready))
+        .route("/v1/meta", get(meta))
+        .route("/v1/dev/clock", post(dev_clock))
+        .route("/v1/dev/tick", post(dev_tick))
+        .route("/v1/dev/outbox", get(dev_outbox))
+        .merge(auth::routes())
+        .merge(api::routes())
+        .merge(seller::routes())
+        .merge(admin::routes())
+        .fallback(not_found)
+        .layer(axum::middleware::from_fn_with_state(app.clone(), idempotent))
+        .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), auth::protect))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), auth::cross_origin))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), counted))
+        .with_state(app)
+}
+/// A server for the tests of the code around the routes: none of its neighbours answers, not even the database.
+#[cfg(test)]
+fn app_without_neighbours(pages: &str) -> App {
+    const NOBODY: &str = "http://127.0.0.1:9";
+    let endpoints = endpoints::Endpoints::read(|name| match name {
+        "SILICON_PAYMENTS_URL" => Some(pages.to_owned()),
+        "SILICON_ACCOUNTS_BACKEND_URL" => Some(NOBODY.to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    let accounts = AccountsClient::builder().base_url(NOBODY).allow_insecure_http(true).build().unwrap();
+    App {
+        sign_ins: TokenChecker::new(accounts.clone(), APP_ID, "made-up"),
+        accounts,
+        http: reqwest::Client::new(),
+        db: sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://postgres@127.0.0.1:9/none").unwrap(),
+        config: Arc::new(Config {
+            app_secret: "made-up".into(),
+            endpoints,
+            postmark_token: String::new(),
+            postmark_url: NOBODY.into(),
+            environment: "staging".into(),
+            delivery: "local".into(),
+            admins: vec![],
+            key: vec![0; 32],
+            rzp_key_id: String::new(),
+            gstin: String::new(),
+            legal_name: String::new(),
+            address: String::new(),
+            rzp_key_secret: "made-up".into(),
+            rzp_webhook_secret: "made-up".into(),
+            rzp_url: NOBODY.into(),
+            fx_url: NOBODY.into(),
+        }),
+        life: pod::Life::new(),
+    }
 }
 const POSTMARK: &str = "https://api.postmarkapp.com/email";
 
@@ -417,7 +462,7 @@ fn can_be_saved(v: &Value) -> bool {
         _ => true,
     }
 }
-async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Response {
+async fn idempotent(State(app): State<App>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_owned();
     if req.uri().path_and_query().is_some_and(|p| p.as_str().contains("%00")) {
         return invalid("The address has a character that can't be used.").into_response();
@@ -428,6 +473,7 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
         || path.starts_with("/v1/auth/")
         || path.starts_with("/v1/dev/")
         || path == "/v1/razorpay/webhook"
+        || req.extensions().get::<MatchedPath>().is_none()
     {
         return next.run(req).await;
     }
@@ -439,12 +485,19 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
     if key.is_empty() || key.len() > 200 {
         return invalid("Idempotency-Key must be 1 to 200 characters.").into_response();
     }
-    // A key belongs to whoever sent it: an app is the same app when it retries with a freshly issued proof.
-    let scope = match auth::seller_proof(&app, req.headers()).await {
-        // Not hashed, so no made-up credential can ever match it.
-        Ok(Some(seller)) => format!("app:{seller}"),
-        Err(e) if e.status >= 500 => return e.into_response(),
-        _ => hash(&auth::credential(req.headers()).unwrap_or_default()),
+    // A key belongs to the app or the account that sent it, not to the proof or sign-in it came with: a retry may come with
+    // a newer one. Whoever can't be recognised right now is told so, and gets no saved answer.
+    let (scope, account) = match auth::seller_proof(&app, req.headers()).await {
+        Ok(Some(seller)) => {
+            // It acts as the app alone, so what is saved for the app is never what an account did.
+            req.headers_mut().remove("cookie");
+            (format!("app:{seller}"), None)
+        }
+        Ok(None) => match auth::actor(&app, req.headers()).await {
+            Ok(a) => (format!("account:{}", a.uuid), Some(a)),
+            Err(e) => return e.into_response(),
+        },
+        Err(e) => return e.into_response(),
     };
     let (parts, body) = req.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else {
@@ -494,7 +547,11 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
                     .hint("Retry in a moment with the same key.")),
             };
         }
-        let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+        let change = next.run(Request::from_parts(parts, Body::from(bytes)));
+        let response = match account {
+            Some(a) => auth::already_checked(a, change).await,
+            None => change.await,
+        };
         let status = response.status();
         let (head, body) = response.into_parts();
         let bytes = axum::body::to_bytes(body, 8 * 1024 * 1024).await.map_err(|_| internal())?;

@@ -175,6 +175,10 @@ class StandIn(Server):
     def set(self, **settings):
         return self.post("/control/set", settings).body
 
+    def sign_out(self, user):
+        """Every sign-in of this account ends at Silicon Accounts. Payments isn't told by the browser."""
+        self.post("/control/sign-out", {"name": user.name})
+
     def pay(self, order, status):
         """Somebody pays at Razorpay's checkout."""
         return self.post("/control/pay", {"order_id": order, "status": status}).body
@@ -236,7 +240,7 @@ def check_log_lines(lines, allowed=()):
         ours = entry.get("message") == "Database operation failed" and any(a <= entry["timestamp"][:23] <= b for a, b in TROUBLE)
         if entry.get("level") == "ERROR" and not ours and not any(a in line for a in allowed):
             errors.append(line)
-        if any(s in line for s in secrets) or any(t in line for t in TOKENS) or any(p in line for p in ("access-", "refresh-", "slt-", "proof-", "@example.test", "whsec_")):
+        if any(s in line for s in secrets) or any(t in line for t in TOKENS) or any(p in line for p in ("eyJ", "refresh-", "slt-", "proof-", "@example.test", "whsec_")):
             private.append(line)
     check("Every line of the logs is JSON", not bad, f"{len(lines)} lines, {len(bad)} are not {bad[:2] if bad else ''}")
     check("No error in the logs that the test did not cause", not errors, f"{len(errors)} {errors[:3] if errors else ''}")

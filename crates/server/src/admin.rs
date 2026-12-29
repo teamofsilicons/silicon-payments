@@ -2,16 +2,16 @@
 //! Everything an admin does is kept in the history with who did it and why. None of this is in the CLI or package.
 use super::*;
 use crate::api::{Q, limit_of};
-use crate::auth::Actor;
+use crate::auth::{Actor, read};
 use crate::ledger::{self, Entry};
 use crate::notify::tell;
 use axum::extract::{Path, Query};
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/v1/admin/overview", get(overview))
-        .route("/v1/admin/list/{what}", get(list))
-        .route("/v1/admin/economics", get(economics))
+        .route("/v1/admin/overview", read(overview))
+        .route("/v1/admin/list/{what}", read(list))
+        .route("/v1/admin/economics", read(economics))
         .route("/v1/admin/sellers/{app}/{action}", post(seller_action))
         .route("/v1/admin/payments/{id}/reverse", post(reverse_payment))
         .route("/v1/admin/subscriptions/{id}/refund", post(refund_subscription))
