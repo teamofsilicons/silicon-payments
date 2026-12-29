@@ -15,8 +15,7 @@ serde_json.workspace = true
 tokio.workspace = true
 reqwest.workspace = true
 uuid.workspace = true
-# 0.10.0, before it is on crates.io. The normal version again before anything of ours is published.
-silicon-accounts-client = { git = "https://github.com/teamofsilicons/silicon-accounts", rev = "595da90ad98bf89e1e59ab2104083524ed0bb684" }
+silicon-accounts-client = "0.11"
 axum = "0.8"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "json", "migrate", "macros", "tls-rustls-ring-native-roots"] }
 chrono = "0.4"

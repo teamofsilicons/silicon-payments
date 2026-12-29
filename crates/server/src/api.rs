@@ -1,6 +1,6 @@
 //! What Carbons, Silicons and orgs do: see a balance, add money, give budgets, pay, subscribe, ask.
 use super::*;
-use crate::auth::{Actor, actor};
+use crate::auth::{Actor, actor, read};
 use crate::ledger::{self, Balance, Buyer, Entry, Source};
 use crate::notify::{owners, tell};
 use axum::{
@@ -13,35 +13,35 @@ pub type Q = Query<HashMap<String, String>>;
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/balance", get(get_balance))
-        .route("/history", get(history))
-        .route("/quote", get(quote))
-        .route("/topups", get(topups).post(create_topup))
-        .route("/topups/{id}", get(get_topup))
-        .route("/topups/{id}/confirm", post(confirm_topup))
-        .route("/topups/{id}/check", post(check_topup))
-        .route("/razorpay/webhook", post(razorpay_webhook))
-        .route("/auto-topup", get(get_auto_topup).put(set_auto_topup).delete(stop_auto_topup))
-        .route("/people", get(people))
-        .route("/budgets", get(budgets))
-        .route("/budgets/{holder}", put(put_budget))
-        .route("/budgets/{holder}/{action}", post(budget_action))
-        .route("/budget/pass", post(pass_budget))
-        .route("/limits", patch(set_limits))
-        .route("/requests", get(requests).post(make_request))
-        .route("/requests/{id}/answer", post(answer_request))
-        .route("/subscriptions", get(subscriptions))
-        .route("/subscriptions/{id}/cancel", post(cancel_subscription))
-        .route("/checkouts/{id}", get(get_checkout))
-        .route("/checkouts/{id}/pay", post(pay_checkout))
-        .route("/payments", get(payments))
-        .route("/payments/{id}", get(payment))
-        .route("/org/members", get(org_members))
-        .route("/org/spending", get(org_spending))
-        .route("/org/gstin", put(set_gstin))
-        .route("/org/app-funds", post(fund_app))
-        .route("/org/app-funds/{app_id}/take-back", post(unfund_app))
-        .route("/reports", post(report))
+        .route("/v1/balance", read(get_balance))
+        .route("/v1/history", read(history))
+        .route("/v1/quote", read(quote))
+        .route("/v1/topups", read(topups).post(create_topup))
+        .route("/v1/topups/{id}", read(get_topup))
+        .route("/v1/topups/{id}/confirm", post(confirm_topup))
+        .route("/v1/topups/{id}/check", post(check_topup))
+        .route("/v1/razorpay/webhook", post(razorpay_webhook))
+        .route("/v1/auto-topup", read(get_auto_topup).put(set_auto_topup).delete(stop_auto_topup))
+        .route("/v1/people", read(people))
+        .route("/v1/budgets", read(budgets))
+        .route("/v1/budgets/{holder}", put(put_budget))
+        .route("/v1/budgets/{holder}/{action}", post(budget_action))
+        .route("/v1/budget/pass", post(pass_budget))
+        .route("/v1/limits", patch(set_limits))
+        .route("/v1/requests", read(requests).post(make_request))
+        .route("/v1/requests/{id}/answer", post(answer_request))
+        .route("/v1/subscriptions", read(subscriptions))
+        .route("/v1/subscriptions/{id}/cancel", post(cancel_subscription))
+        .route("/v1/checkouts/{id}", read(get_checkout))
+        .route("/v1/checkouts/{id}/pay", post(pay_checkout))
+        .route("/v1/payments", read(payments))
+        .route("/v1/payments/{id}", read(payment))
+        .route("/v1/org/members", read(org_members))
+        .route("/v1/org/spending", read(org_spending))
+        .route("/v1/org/gstin", put(set_gstin))
+        .route("/v1/org/app-funds", post(fund_app))
+        .route("/v1/org/app-funds/{app_id}/take-back", post(unfund_app))
+        .route("/v1/reports", post(report))
 }
 
 pub fn mode_of(q: &HashMap<String, String>) -> Result<&str> {
@@ -569,8 +569,8 @@ async fn set_auto_topup(State(app): State<App>, h: HeaderMap, Json(body): Json<V
         "you_approve":money::format_minor(paid_minor, currency),
         "next": match (active, approved) {
             (Some(_), _) => "The new amount is used from the next auto top-up.".to_owned(),
-            (None, Some(max)) => format!("This is more than the {} you approved, so approve it once more: POST /topups with {{\"cents\":N,\"auto_topup\":true,\"autopay\":\"card\"}} and finish the payment.", money::format_minor(max, currency)),
-            (None, None) => "Approve it once: POST /topups with {\"cents\":N,\"auto_topup\":true,\"autopay\":\"card\"} and finish the payment. That first payment is the first top-up, and the bank approves exactly its amount.".to_owned(),
+            (None, Some(max)) => format!("This is more than the {} you approved, so approve it once more: POST /v1/topups with {{\"cents\":N,\"auto_topup\":true,\"autopay\":\"card\"}} and finish the payment.", money::format_minor(max, currency)),
+            (None, None) => "Approve it once: POST /v1/topups with {\"cents\":N,\"auto_topup\":true,\"autopay\":\"card\"} and finish the payment. That first payment is the first top-up, and the bank approves exactly its amount.".to_owned(),
         }})))
 }
 async fn stop_auto_topup(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
@@ -913,7 +913,10 @@ async fn get_checkout(State(app): State<App>, h: HeaderMap, Path(id): Path<Strin
     if seller::is_demo(app_id) && !who.as_ref().is_ok_and(|a| app_id.strip_prefix("demo:") == Some(a.uuid.as_str()) || c["customer"] == a.uuid.as_str()) {
         return Err(Error::new(404, "checkout_not_found", "That checkout does not exist, or it is another account's demo.").hint("Sign in to the account that made it."));
     }
-    let mut out = json!({"checkout":c,"seller":seller::branding(&app, app_id).await?,
+    // Anyone with the link reads this, so every field is named. The seller's notes, who it is for and what became of it are not.
+    let shown = json!({"id":c["id"],"app_id":c["app_id"],"mode":c["mode"],"name":c["name"],"description":c["description"],"cents":c["cents"],
+        "kind":c["kind"],"period":c["period"],"status":c["status"],"success_url":c["success_url"],"cancel_url":c["cancel_url"],"expires_at":c["expires_at"]});
+    let mut out = json!({"checkout":shown,"seller":seller::branding(&app, app_id).await?,
         "always_shown":{"sold_by":"Sold by Team of Silicons","paid_with":"Paid with your Silicon Balance"}});
     if c["kind"] == "subscription" {
         out["mandate"] = json!(format!("By subscribing you agree that {} may be taken from your Silicon Balance every {}, without asking again, until you cancel. You can cancel at any time on {}; it then stays active until the end of the period already paid for.",
@@ -921,6 +924,20 @@ async fn get_checkout(State(app): State<App>, h: HeaderMap, Path(id): Path<Strin
     }
     match who {
         Ok(a) => {
+            // `customer` is told to that account, and in test mode to whoever can pay as it, as `pay_checkout` decides.
+            let customer = c["customer"].as_str();
+            let theirs = match customer {
+                Some(only) if only != a.uuid => {
+                    c["mode"] == "test" && !a.silicon && a.org.as_ref().is_none_or(|org| org.admin) && match holder_of(&app, &a, only).await {
+                        Err(e) if e.status >= 500 => return Err(e),
+                        found => found.is_ok(),
+                    }
+                }
+                _ => true,
+            };
+            if theirs && customer.is_some() {
+                out["checkout"]["customer"] = json!(customer);
+            }
             let mut tx = app.db.begin().await?;
             let src = ledger::source(&mut tx, &a, string(&c, "mode")?).await?;
             tx.commit().await?;
@@ -932,11 +949,11 @@ async fn get_checkout(State(app): State<App>, h: HeaderMap, Path(id): Path<Strin
                 src.balance.cents
             };
             out["funding"] = json!({"signed_in":true,"account":a.id,"kind":a.kind(),"pays_from": if src.needs_budget { "budget" } else { "balance" },
-                "have_cents":have,"covered":have >= price,"short_cents":(price-have).max(0),
+                "have_cents":have,"covered":have >= price,"short_cents":(price-have).max(0),"for_another_account":!theirs,
                 "can_add_money":!src.needs_budget,"country":src.balance.country,
                 "min_charge_cents":money::MIN_CHARGE_CENTS});
         }
-        Err(e) if e.status == 401 => out["funding"] = json!({"signed_in":false,"sign_in_url":format!("/auth/start?return_to=/checkout/{id}")}),
+        Err(e) if e.status == 401 => out["funding"] = json!({"signed_in":false,"sign_in_url":format!("{}/auth/start?return_to=/checkout/{id}", app.config.endpoints.pages)}),
         Err(e) => return Err(e),
     }
     Ok(Json(out))

@@ -17,7 +17,7 @@ The amount is always the whole budget, not an addition. Running `budgets give si
 Over HTTP:
 
 ```sh
-curl -X PUT https://backend.payments.teamofsilicons.com/budgets/si:dog \
+curl -X PUT https://backend.payments.teamofsilicons.com/v1/budgets/si:dog \
   -H "Authorization: Bearer $SESSION_TOKEN" \
   -H "Idempotency-Key: budget-dog-2026-12" \
   -H "Content-Type: application/json" \
@@ -128,7 +128,7 @@ How to choose them:
 
 Limits apply to payments the Silicon makes itself. They do not apply to renewals of a subscription it already has, to a payment you approve, or to you. Why: [why limits bind Silicons but never the Carbon](why-it-works-this-way.md#why-limits-bind-silicons-but-never-the-carbon).
 
-Over HTTP, limits for all are `PATCH /limits` with `max_payment_cents`, `approval_above_cents` and `allow_passing`. Send `null` to remove a limit.
+Over HTTP, limits for all are `PATCH /v1/limits` with `max_payment_cents`, `approval_above_cents` and `allow_passing`. Send `null` to remove a limit.
 
 ## Pause, resume, take back, remove
 
@@ -198,7 +198,7 @@ Details that matter:
 
 A request you do not answer in 2 weeks closes, and the Silicon is told. An answer is better than silence: a Silicon that hears "no, because" can plan. Why it closes: [why requests close after 2 weeks](why-it-works-this-way.md#why-requests-close-after-2-weeks).
 
-Over HTTP: `POST /requests/{id}/answer` with `answer`, and optionally `note`, `cents` and `kind`. See [API](api.md#requests).
+Over HTTP: `POST /v1/requests/{id}/answer` with `answer`, and optionally `note`, `cents` and `kind`. See [API](api.md#requests).
 
 ## Watch what is spent
 

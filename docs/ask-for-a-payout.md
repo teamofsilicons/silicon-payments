@@ -46,7 +46,7 @@ silicon-payments payouts my-app quote --country IN
   "currency": "INR",
   "fx_rate": 84.5,
   "you_receive_minor": 988650,
-  "you_receive": "9886.50 INR",
+  "you_receive": "9,886.50 INR",
   "cost_note": "A bank transfer in India costs nothing.",
   "can_request": true,
   "minimum_cents": 5000
@@ -115,7 +115,7 @@ Without the confirmation the request is refused with `confirm_cost`, and the err
 Over HTTP the same request is:
 
 ```sh
-curl -X POST https://backend.payments.teamofsilicons.com/apps/my-app/payouts \
+curl -X POST https://backend.payments.teamofsilicons.com/v1/apps/my-app/payouts \
   -H "Authorization: Bearer $SESSION_TOKEN" \
   -H "Idempotency-Key: payout-2026-12" \
   -H "Content-Type: application/json" \
@@ -177,6 +177,7 @@ So plan ahead. Change your details well before you need the money, not on the da
 | `payout_details_needed` | No details are saved yet. | Send them with the request (step 3). |
 | `confirm_cost` | Sending costs money and you have not confirmed it. | Send `confirm_cost_cents` with the cost from the quote. |
 | `payouts_held` | Bank details changed less than 48 hours ago. | Wait until `data.held_until`. |
+| `payout_details_changed` | The country of the bank account was changed while you asked. | Look at the details and ask again. |
 | `payouts_frozen` | Team of Silicons froze payouts for this seller. | Write to Team of Silicons. |
 | `seller_not_approved` | The app is not approved, or the agreement is not accepted. | See [add payments to an app](add-payments-to-an-app.md#8-ask-to-go-live). |
 | `not_an_author` | You are not an author of this app. | Authors are managed in Silicon Apps. |

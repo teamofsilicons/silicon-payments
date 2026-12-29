@@ -201,7 +201,7 @@ pub async fn renew(tx: &mut Tx<'_>, id: &str) -> Result<Value> {
     if s.get::<bool, _>("cancel_at_period_end") {
         // Cancelled earlier: it stayed active until the end of the period already paid for, which is now.
         sqlx::query("UPDATE subscriptions SET status='cancelled',cancelled_at=$2 WHERE id=$1").bind(id).bind(now()).execute(&mut **tx).await?;
-        let subscription = ledger::subscription_json(tx, id).await?;
+        let subscription = ledger::subscription_for_seller(tx, id).await?;
         webhook(tx, s.get("app_id"), s.get("mode"), "subscription.cancelled", subscription).await?;
         return Ok(json!({"status":"ended"}));
     }
@@ -272,7 +272,7 @@ async fn past_due(tx: &mut Tx<'_>, id: &str, why: &str) -> Result<Value> {
     let mut to = owners(tx, &balance.owner_kind, &balance.owner_id).await?;
     to.push(subscriber);
     tell(tx, &to, &balance.mode, "subscriptionPastDue", &format!("{id}:{}", now()), &summary, json!({"subscription_id":id,"reason":why})).await?;
-    let subscription = ledger::subscription_json(tx, id).await?;
+    let subscription = ledger::subscription_for_seller(tx, id).await?;
     webhook(tx, s.get("app_id"), s.get("mode"), "subscription.past_due", subscription).await?;
     Ok(json!({"status":"past_due"}))
 }
@@ -547,11 +547,11 @@ async fn register_ting_types(app: &App) {
         return;
     };
     for (name, description) in notify::TYPES {
-        let _ = app.http.post(format!("{}/apps/{APP_ID}/types", app.config.endpoints.ting_backend)).bearer_auth(&proof)
+        let _ = app.http.post(format!("{}/v1/apps/{APP_ID}/types", app.config.endpoints.ting_backend)).bearer_auth(&proof)
             .json(&json!({"type":format!("{APP_ID}.{name}"),"description":description,"schema":{"type":"object"}})).send().await;
     }
 }
-/// With PAYMENTS_DELIVERY=local nothing leaves the machine: notifications are only recorded (see GET /dev/outbox).
+/// With PAYMENTS_DELIVERY=local nothing leaves the machine: notifications are only recorded (see GET /v1/dev/outbox).
 async fn deliver_outbox(app: &App) -> Result<u64> {
     if app.config.delivery != "live" {
         return Ok(sqlx::query("UPDATE outbox SET sent_at=$1 WHERE sent_at IS NULL").bind(now()).execute(&app.db).await?.rows_affected());
@@ -575,7 +575,7 @@ async fn deliver_outbox(app: &App) -> Result<u64> {
                 if proof.is_none() {
                     proof = Some(ting_proof(app, "tings.send").await?);
                 }
-                let r = app.http.post(format!("{}/tings", app.config.endpoints.ting_backend)).bearer_auth(proof.as_deref().unwrap_or_default())
+                let r = app.http.post(format!("{}/v1/tings", app.config.endpoints.ting_backend)).bearer_auth(proof.as_deref().unwrap_or_default())
                     .json(&json!({"type":kind,"for":recipient,"key":hash(row.get("event_key")),"data":data,"metadata":{}})).send().await?;
                 let status = r.status();
                 // Someone who never turned on tings for Silicon Payments simply doesn't get one.

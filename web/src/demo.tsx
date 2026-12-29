@@ -14,14 +14,14 @@ import { guess } from "./geo";
 import type { Me } from "./main";
 import { Box, Breakdown, Face, Facts, Loaded, MoneyFlow, Page, Problem, Row, Rows, Section, Status, useAct } from "./ui";
 
-const shopOf = (me: Me) => `/apps/demo:${me.account.uuid}`;
+const shopOf = (me: Me) => `/v1/apps/demo:${me.account.uuid}`;
 type Buyer = { uuid: string; id: string; name?: string | null; src?: string | null; cents: number; budget: boolean; paused?: boolean };
 
 export function Demo({ me }: { me: Me }) {
   const shop = shopOf(me);
   const products = useLoad<{ items: any[] }>(`${shop}/products?mode=test`);
-  const balance = useLoad<any>("/balance?mode=test");
-  const budgets = useLoad<any>("/budgets?mode=test");
+  const balance = useLoad<any>("/v1/balance?mode=test");
+  const budgets = useLoad<any>("/v1/budgets?mode=test");
   const earlier = useLoad<{ items: any[] }>(`${shop}/checkouts?mode=test&limit=20`);
   const [who, setWho] = useState(me.account.uuid);
   const [buying, setBuying] = useState("");
@@ -58,7 +58,7 @@ export function Demo({ me }: { me: Me }) {
       </fieldset>
       {buyer !== mine && !buyer.budget ? (
         <Alert tone="info" title={`${buyer.id} has no pretend budget yet`}>
-          <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => api(`/budgets/${encodeURIComponent(buyer.id)}`, "PUT", { mode: "test", cents: 2_000, kind: "shared", cadence: "once" }).then(budgets.reload), `${buyer.id} has a pretend budget of $20`)}>Give It $20</Button>
+          <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => api(`/v1/budgets/${encodeURIComponent(buyer.id)}`, "PUT", { mode: "test", cents: 2_000, kind: "shared", cadence: "once" }).then(budgets.reload), `${buyer.id} has a pretend budget of $20`)}>Give It $20</Button>
         </Alert>
       ) : null}
       <Loaded load={products} lines={8}>
@@ -78,7 +78,7 @@ export function Demo({ me }: { me: Me }) {
       <Section title="More to Try" description="A checkout does something different when the money is short. These change your pretend balance only.">
         <Rows>
           <Row icon={<Plus size={16} />} tone="in" title="Fill your pretend balance" detail={balance.data ? `${usd(balance.data.spendable_cents)} in it now` : " "}
-            end={<Button size="sm" variant="secondary" loading={busy && !buying} onClick={() => { setBuying(""); void act(() => api("/topups", "POST", { cents: 5_000, mode: "test", country: balance.data?.country ?? guess() }).then(balance.reload), "$50 of pretend money added"); }}>Add $50</Button>} />
+            end={<Button size="sm" variant="secondary" loading={busy && !buying} onClick={() => { setBuying(""); void act(() => api("/v1/topups", "POST", { cents: 5_000, mode: "test", country: balance.data?.country ?? guess() }).then(balance.reload), "$50 of pretend money added"); }}>Add $50</Button>} />
           <Row icon={<CreditCard size={16} />} title="See a card being declined" detail="Buy the company licence until your balance can’t cover it, then choose the card that is declined" />
           <Row icon={<CircleAlert size={16} />} title="See a budget say no" detail="Choose one of your Silicons and buy more than its budget" />
         </Rows>
@@ -128,7 +128,7 @@ function Both({ shop, c }: { shop: string; c: any }) {
     again();
     if (result.status === "renewed") return;
     const silicon = s!.subscriber_id.startsWith("si:");
-    const budget = silicon ? (await api<any>("/budgets?mode=test")).items.find((b: any) => b.holder_id === s!.subscriber_id) : null;
+    const budget = silicon ? (await api<any>("/v1/budgets?mode=test")).items.find((b: any) => b.holder_id === s!.subscriber_id) : null;
     if (!silicon || budget?.left_cents >= s!.cents) throw new Error(`There is less than ${usd(s!.cents)} of pretend money to renew with. Fill your balance on Try a Demo, then pay it here.`);
     setMode("test"); // Budgets follows the switch, and this is about the pretend one.
     throw new Error(`${s!.subscriber_id} has less than ${usd(s!.cents)} of budget left. Raise its budget in Budgets, then pay it here.`);

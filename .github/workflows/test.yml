@@ -1,4 +1,4 @@
-# Tests the server, the website and the scripts on every pull request and push to main.
+# Tests the server, the website and the scripts on every pull request to staging and push to it.
 # It never deploys, needs no secret, and never calls Razorpay or a live Silicon service.
 name: Test
 
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request stops its older run. Every run on main finishes.
+# A new push to a pull request stops its older run. Every other run finishes.
 concurrency:
   group: test-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -105,7 +105,7 @@ jobs:
           # The server asks Accounts where people sign in. One file is enough to answer that.
           accounts="$RUNNER_TEMP/accounts"
           mkdir -p "$accounts/.well-known"
-          echo '{"issuer":"https://accounts.example.com","authorization_endpoint":"https://accounts.example.com/authorize","token_endpoint":"http://127.0.0.1:8849/oauth/token","jwks_uri":"http://127.0.0.1:8849/.well-known/jwks.json"}' > "$accounts/.well-known/openid-configuration"
+          echo '{"issuer":"https://accounts.example.com","authorization_endpoint":"https://accounts.example.com/authorize","token_endpoint":"http://127.0.0.1:8849/v1/oauth/token","jwks_uri":"http://127.0.0.1:8849/.well-known/jwks.json"}' > "$accounts/.well-known/openid-configuration"
           python3 -m http.server 8849 --bind 127.0.0.1 --directory "$accounts" &
           curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8849/.well-known/openid-configuration; echo
 
@@ -128,9 +128,9 @@ jobs:
             test "$applied" = "$files"
 
             # Every timed job once, so a query that does not fit the tables fails here.
-            curl -fsS -X POST "$api/dev/tick"; echo
+            curl -fsS -X POST "$api/v1/dev/tick"; echo
 
-            status=$(curl -sS -o "$RUNNER_TEMP/answer" -w '%{http_code}' "$api/balance")
+            status=$(curl -sS -o "$RUNNER_TEMP/answer" -w '%{http_code}' "$api/v1/balance")
             echo "Balance without signing in: $status $(cat "$RUNNER_TEMP/answer")"
             test "$status" = 401
 
@@ -169,3 +169,6 @@ jobs:
       - name: Check the types and build
         working-directory: web
         run: pnpm build
+      - name: Where each address goes on Vercel
+        working-directory: web
+        run: pnpm test

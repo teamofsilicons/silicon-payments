@@ -9,7 +9,7 @@ from pods import NAME, Server, StandIn, check, check_log_lines, confirm, docker,
 
 standin, one, logs = StandIn(), Server("copy-1"), []
 assert standin.ready(path="/control/counts") and one.ready()
-one.get("/apps/shop/seller", proof="shop")
+one.get("/v1/apps/shop/seller", proof="shop")
 sql("UPDATE sellers SET status='approved',agreement_at=1 WHERE app_id='shop'")
 
 
@@ -49,12 +49,12 @@ def in_the_middle(call, reached):
 
 def tick():
     """A whole pass of the timed work, from start to end."""
-    answer = one.post("/dev/tick", timeout=90)
+    answer = one.post("/v1/dev/tick", timeout=90)
     assert answer.status == 200, answer
 
 
 def topup(user, cents, status):
-    started = one.post("/topups", {"cents": cents, "country": "IN"}, token=user.token)
+    started = one.post("/v1/topups", {"cents": cents, "country": "IN"}, token=user.token)
     assert started.status == 200, started
     return started.body["topup"]["id"], standin.pay(started.body["razorpay"]["order_id"], status)
 
@@ -104,13 +104,13 @@ print("\n--- c. While a renewal is charged")
 rita = one.sign_in("rita")
 first, payment = topup(rita, 700, "captured")
 assert confirm(one, rita, first, payment).body["paid"] is True
-checkout = one.post("/apps/shop/checkouts", {"name": "Pro", "cents": 700, "kind": "subscription", "period": "month"}, proof="shop").body["checkout"]["id"]
-sub = one.post(f"/checkouts/{checkout}/pay", token=rita.token).body["subscription"]["id"]
+checkout = one.post("/v1/apps/shop/checkouts", {"name": "Pro", "cents": 700, "kind": "subscription", "period": "month"}, proof="shop").body["checkout"]["id"]
+sub = one.post(f"/v1/checkouts/{checkout}/pay", token=rita.token).body["subscription"]["id"]
 sql(f"UPDATE topups SET created_at=created_at-86400 WHERE id='{first}';"
     f"UPDATE subscriptions SET period_end=extract(epoch FROM now())::bigint-5,rzp_customer_id='cust_x',rzp_token_id='token_x',mandate_currency='INR',mandate_max_minor=10000000 WHERE id='{sub}'")
 standin.reset()
 standin.set(charge_wait=8, charge_status="created")
-in_the_middle(lambda: one.post("/dev/tick", timeout=60), "charge")
+in_the_middle(lambda: one.post("/v1/dev/tick", timeout=60), "charge")
 standin.set(charge_wait=0)
 again()
 tick()
@@ -137,7 +137,7 @@ for name, status, seen, at_razorpay in (("dana", "processed", "refund", 1), ("ro
     user = one.sign_in(name)
     paid, payment = topup(user, 1000, "captured")
     assert confirm(one, user, paid, payment).body["paid"] is True
-    refund = lambda key: one.post(f"/admin/balances/{balance(user)['id']}/refund-unused", {"reason": "They asked", "cents": 1000}, token=admin.token, key=key, timeout=60)
+    refund = lambda key: one.post(f"/v1/admin/balances/{balance(user)['id']}/refund-unused", {"reason": "They asked", "cents": 1000}, token=admin.token, key=key, timeout=60)
     standin.reset()
     standin.set(refund_status=status, refund_wait=8)
     told = in_the_middle(lambda: refund(f"refund-{name}"), seen)
@@ -151,7 +151,7 @@ for name, status, seen, at_razorpay in (("dana", "processed", "refund", 1), ("ro
           f"{made} at Razorpay, repeat: {repeated.code}, new key: {new.code}, balance {b['cents']}")
     lost[name] = payment["id"]
 day = sql("SELECT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD')")
-report = one.post("/admin/reconcile", {"day": day}, token=admin.token, timeout=60).body["report"]
+report = one.post("/v1/admin/reconcile", {"day": day}, token=admin.token, timeout=60).body["report"]
 problems = [(p["problem"], p.get("payment_id"), p.get("at_razorpay"), p.get("recorded")) for p in report["problems"]]
 check("The daily check names exactly the refund that Razorpay never made, and everything else adds up", len(problems) == 1 and problems[0][1:3] == (lost["rosa"], 0) and problems[0][3] > 0, f"{problems}, {report['matched']} payments match, books {report['books']}")
 

@@ -1,6 +1,9 @@
-// Talking to the Silicon Payments server through the site's own server code, the address bar, and how money and dates are written.
+// Talking to the Silicon Payments server, the address bar, and how money and dates are written.
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { ACCOUNTS_URL, DEVELOPERS_URL, PAYMENTS_BACKEND_URL } from "../endpoints";
+import { ACCOUNTS_URL, DEVELOPERS_URL } from "../endpoints";
+
+/** The Silicon Payments server, chosen when the site is built (vite.config.ts). */
+const BACKEND: string = import.meta.env.SILICON_PAYMENTS_BACKEND_URL;
 
 export class ApiError extends Error {
   constructor(
@@ -17,13 +20,16 @@ export class ApiError extends Error {
 /** One call. Every change carries an idempotency key, so a retry of the same request never does it twice. */
 export async function api<T = any>(path: string, method = "GET", body?: unknown, key?: string): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json" };
-  const init: RequestInit = { method, credentials: "same-origin", headers };
+  // The sign-in is a cookie of the server, which is at another address than this page.
+  const init: RequestInit = { method, credentials: "include", headers };
   if (method !== "GET") {
     headers["content-type"] = "application/json";
     headers["idempotency-key"] = key ?? crypto.randomUUID();
     init.body = JSON.stringify(body ?? {});
   }
-  const response = await fetch(`/api${path}`, init);
+  const response = await fetch(BACKEND + path, init).catch(() => {
+    throw new ApiError(503, "service_unavailable", "Silicon Payments could not be reached.", "Try again in a moment.");
+  });
   const text = await response.text();
   let value: any = null;
   try {
@@ -95,11 +101,11 @@ window.addEventListener("popstate", () => {
 });
 /** Other addresses to show, as the server names them. `developers` is empty where there is no such site. */
 export function useLinks() {
-  const meta = useLoad<{ accounts_url?: string; developers_url?: string | null; backend_url?: string }>("/meta").data;
+  const meta = useLoad<{ accounts_url?: string; developers_url?: string | null; backend_url?: string }>("/v1/meta").data;
   return {
     accounts: meta?.accounts_url ?? ACCOUNTS_URL,
     developers: meta?.developers_url === null ? "" : meta?.developers_url ?? DEVELOPERS_URL,
-    backend: meta?.backend_url ?? PAYMENTS_BACKEND_URL,
+    backend: meta?.backend_url ?? BACKEND,
   };
 }
 
@@ -114,7 +120,13 @@ export function navigate(href: string, replace = false) {
 }
 export const usePath = () => useSyncExternalStore(onMove, () => location.pathname);
 export const useQuery = () => new URLSearchParams(useSyncExternalStore(onMove, () => location.search));
-export const signIn = (returnTo = location.pathname + location.search) => location.assign(`/auth/start?return_to=${encodeURIComponent(returnTo)}`);
+/** Where the browser goes to sign in. `choose` opens Silicon Accounts' account chooser: it lists the person's own and work accounts. */
+export const signInUrl = (returnTo: string, choose = false) => `${BACKEND}/v1/auth/start?${choose ? "prompt=select_account&" : ""}return_to=${encodeURIComponent(returnTo)}`;
+export const signIn = (returnTo = location.pathname + location.search) => location.assign(signInUrl(returnTo));
+/** Makes another account signed in on this browser the current one, and opens Home: a full page load, so nothing of the last account stays. */
+export const switchAccount = (uuid: string) =>
+  // By way of the server: Safari keeps a cookie that came with an answer to a page for 7 days only.
+  api("/v1/auth/switch", "POST", { account_uuid: uuid }).then(() => location.assign(`${BACKEND}/v1/auth/keep?return_to=/`));
 
 // ---- live money or pretend money
 

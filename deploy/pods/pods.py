@@ -148,7 +148,7 @@ class Server:
 
     def sign_in(self, name):
         """name: 'asha' a Carbon, 'si.nova' a Silicon of c:asha, or as standin.py describes."""
-        answer = self.post("/auth/slt", {"slt": f"slt-{name}-{uuid.uuid4().hex}"})
+        answer = self.post("/v1/auth/slt", {"slt": f"slt-{name}-{uuid.uuid4().hex}"})
         assert answer.status == 200, answer
         TOKENS.add(answer.body["session_token"])
         return User(name, answer.body["session_token"], answer.body["account"]["uuid"])
@@ -175,6 +175,10 @@ class StandIn(Server):
     def set(self, **settings):
         return self.post("/control/set", settings).body
 
+    def sign_out(self, user):
+        """Every sign-in of this account ends at Silicon Accounts. Payments isn't told by the browser."""
+        self.post("/control/sign-out", {"name": user.name})
+
     def pay(self, order, status):
         """Somebody pays at Razorpay's checkout."""
         return self.post("/control/pay", {"order_id": order, "status": status}).body
@@ -188,12 +192,12 @@ def razorpay_says(server, event, payment, event_id, signature=None):
     """Razorpay's own message about a payment, signed as Razorpay signs it."""
     body = json.dumps({"event": event, "payload": {"payment": {"entity": payment}, **({"order": {"entity": {"id": payment["order_id"]}}} if event == "order.paid" else {})}})
     headers = {"x-razorpay-event-id": event_id, "x-razorpay-signature": signed("TEST_WEBHOOK_SECRET", body) if signature is None else signature}
-    return server.call("POST", "/razorpay/webhook", raw=body.encode(), headers=headers, key="")
+    return server.call("POST", "/v1/razorpay/webhook", raw=body.encode(), headers=headers, key="")
 
 
 def confirm(server, user, topup, payment):
     """What the browser sends after a payment."""
-    return server.post(f"/topups/{topup}/confirm", {"razorpay_payment_id": payment["id"], "razorpay_signature": signed("TEST_KEY_SECRET", f"{payment['order_id']}|{payment['id']}")}, token=user.token)
+    return server.post(f"/v1/topups/{topup}/confirm", {"razorpay_payment_id": payment["id"], "razorpay_signature": signed("TEST_KEY_SECRET", f"{payment['order_id']}|{payment['id']}")}, token=user.token)
 
 
 def at_once(*calls):
@@ -236,7 +240,7 @@ def check_log_lines(lines, allowed=()):
         ours = entry.get("message") == "Database operation failed" and any(a <= entry["timestamp"][:23] <= b for a, b in TROUBLE)
         if entry.get("level") == "ERROR" and not ours and not any(a in line for a in allowed):
             errors.append(line)
-        if any(s in line for s in secrets) or any(t in line for t in TOKENS) or any(p in line for p in ("access-", "refresh-", "slt-", "proof-", "@example.test", "whsec_")):
+        if any(s in line for s in secrets) or any(t in line for t in TOKENS) or any(p in line for p in ("eyJ", "refresh-", "slt-", "proof-", "@example.test", "whsec_")):
             private.append(line)
     check("Every line of the logs is JSON", not bad, f"{len(lines)} lines, {len(bad)} are not {bad[:2] if bad else ''}")
     check("No error in the logs that the test did not cause", not errors, f"{len(errors)} {errors[:3] if errors else ''}")

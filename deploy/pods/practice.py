@@ -19,9 +19,9 @@ standin.reset()
 before = dump()
 stack("start_practice practice")
 began = time.monotonic()
-answers = inside(("practice", "GET", "/readyz", 30), ("practice", "GET", "/healthz", 0), ("practice", "GET", "/balance", 0), ("practice", "GET", "/apps/shop/products", 0),
-                 ("practice", "POST", "/dev/tick", 0), ("practice", "POST", "/dev/clock", 0), ("practice", "GET", "/dev/outbox", 0))
-check("With made-up Razorpay values it starts and serves, and /dev/* does not exist", [a[0] for a in answers] == [200, 200, 401, 401, 404, 404, 404], [a[0] for a in answers])
+answers = inside(("practice", "GET", "/readyz", 30), ("practice", "GET", "/healthz", 0), ("practice", "GET", "/v1/balance", 0), ("practice", "GET", "/v1/apps/shop/products", 0),
+                 ("practice", "POST", "/v1/dev/tick", 0), ("practice", "POST", "/v1/dev/clock", 0), ("practice", "GET", "/v1/dev/outbox", 0))
+check("With made-up Razorpay values it starts and serves, and /v1/dev/* does not exist", [a[0] for a in answers] == [200, 200, 401, 401, 404, 404, 404], [a[0] for a in answers])
 logs = docker("logs", f"{NAME}-practice").splitlines()
 check("Its log says in one line that the timer is off", sum("PAYMENTS_TIMER is off" in line for line in logs) == 1)
 time.sleep(max(0, 2 * INTERVAL + 5 - (time.monotonic() - began)))
@@ -53,9 +53,9 @@ def clean(answers, slowest):
 
 
 # The practice copy as it will really be: Accounts can't be reached, so only what comes before that can be asked.
-asks = {"a saved sign-in": ("GET", "/balance", {"authorization": f"Bearer {rita.token}"}, "", "session_expired"),
-        "one that has to be refreshed": ("GET", "/balance", {"authorization": f"Bearer {old.token}"}, "", "session_expired"),
-        "the same Idempotency-Key again": ("POST", "/topups", {"authorization": f"Bearer {rita.token}", "idempotency-key": "practice-topup"}, json.dumps(TOPUP), CLOSED),
+asks = {"a saved sign-in": ("GET", "/v1/balance", {"authorization": f"Bearer {rita.token}"}, "", "session_expired"),
+        "one that has to be refreshed": ("GET", "/v1/balance", {"authorization": f"Bearer {old.token}"}, "", "session_expired"),
+        "the same Idempotency-Key again": ("POST", "/v1/topups", {"authorization": f"Bearer {rita.token}", "idempotency-key": "practice-topup"}, json.dumps(TOPUP), "session_expired"),
         "the end of a browser sign-in": ("GET", CALLBACK, {"cookie": cookie}, "", CLOSED)}
 # In real data every sign-in was made by the Accounts this copy is pointed at, so it finds them. Here the stand-in made them.
 sql("UPDATE sessions SET accounts='https://backend.accounts.teamofsilicons.com'")
@@ -68,16 +68,16 @@ stack('start_copy 2 -e PAYMENTS_TIMER=off -e PAYMENTS_ENCRYPTION_KEY="$MADE_UP_K
 two = Server("copy-2")
 check("It gets ready", two.ready())
 admin, shop = {"token": two.sign_in("admin").token}, {"proof": "shop"}
-asks = {"saved sign-in": ("GET", "/balance", None, {"token": rita.token}, "session_expired"), "saved sign-in, a change": ("POST", "/topups", TOPUP, {"token": rita.token}, "session_expired"),
-        "sign-in to refresh": ("GET", "/me", None, {"token": old.token}, "session_expired"),
-        "browser sign-in": ("GET", CALLBACK, None, {"headers": {"cookie": cookie}}, CLOSED), "browser sign-in, cancelled": ("GET", f"/auth/callback?state={state}&error=access_denied", None, {"headers": {"cookie": cookie}}, CLOSED),
-        "same key again, a person": ("POST", "/topups", TOPUP, {"token": rita.token, "key": "practice-topup"}, CLOSED), "same key again, an app": ("PUT", "/apps/shop/payout-details", DETAILS, {**shop, "key": "practice-details"}, CLOSED),
-        "read bank details": ("GET", "/apps/shop/payout-details", None, shop, CLOSED), "change bank details": ("PUT", "/apps/shop/payout-details", DETAILS, shop, CLOSED),
-        "ask for a payout": ("POST", "/apps/shop/payouts", {}, shop, CLOSED), "ask with new bank details": ("POST", "/apps/shop/payouts", DETAILS, shop, CLOSED),
-        "payouts as an admin sees them": ("GET", "/admin/list/payouts", None, admin, CLOSED), "payouts as the seller sees them": ("GET", "/apps/shop/payouts", None, shop, None),
-        "new webhook secret": ("PUT", "/apps/shop/webhook", {"url": "http://standin:9000/seller/hook", "rotate": True}, shop, CLOSED), "same webhook address": ("PUT", "/apps/shop/webhook", {"url": "http://standin:9000/seller/hook"}, shop, None),
-        "read the webhook": ("GET", "/apps/shop/webhook", None, shop, None), "remove one's own webhook": ("DELETE", "/apps/rival/webhook", None, {"proof": "rival"}, None),
-        "sign out": ("POST", "/auth/logout", {}, {"token": leaving.token}, None)}
+asks = {"saved sign-in": ("GET", "/v1/balance", None, {"token": rita.token}, "session_expired"), "saved sign-in, a change": ("POST", "/v1/topups", TOPUP, {"token": rita.token}, "session_expired"),
+        "sign-in to refresh": ("GET", "/v1/me", None, {"token": old.token}, "session_expired"),
+        "browser sign-in": ("GET", CALLBACK, None, {"headers": {"cookie": cookie}}, CLOSED), "browser sign-in, cancelled": ("GET", f"/v1/auth/callback?state={state}&error=access_denied", None, {"headers": {"cookie": cookie}}, CLOSED),
+        "same key again, a person": ("POST", "/v1/topups", TOPUP, {"token": two.sign_in("rita").token, "key": "practice-topup"}, CLOSED), "same key again, an app": ("PUT", "/v1/apps/shop/payout-details", DETAILS, {**shop, "key": "practice-details"}, CLOSED),
+        "read bank details": ("GET", "/v1/apps/shop/payout-details", None, shop, CLOSED), "change bank details": ("PUT", "/v1/apps/shop/payout-details", DETAILS, shop, CLOSED),
+        "ask for a payout": ("POST", "/v1/apps/shop/payouts", {}, shop, CLOSED), "ask with new bank details": ("POST", "/v1/apps/shop/payouts", DETAILS, shop, CLOSED),
+        "payouts as an admin sees them": ("GET", "/v1/admin/list/payouts", None, admin, CLOSED), "payouts as the seller sees them": ("GET", "/v1/apps/shop/payouts", None, shop, None),
+        "new webhook secret": ("PUT", "/v1/apps/shop/webhook", {"url": "http://standin:9000/seller/hook", "rotate": True}, shop, CLOSED), "same webhook address": ("PUT", "/v1/apps/shop/webhook", {"url": "http://standin:9000/seller/hook"}, shop, None),
+        "read the webhook": ("GET", "/v1/apps/shop/webhook", None, shop, None), "remove one's own webhook": ("DELETE", "/v1/apps/rival/webhook", None, {"proof": "rival"}, None),
+        "sign out": ("POST", "/v1/auth/logout", {}, {"token": leaving.token}, None)}
 answers = {k: (two.call(m, path, body, **who), wanted) for k, (m, path, body, who, wanted) in asks.items()}
 check("Every route that needs a sealed value says so cleanly, and nothing hangs", *clean({k: (a.status, a.code, wanted) for k, (a, wanted) in answers.items()}, max(a.seconds for a, _ in answers.values())))
 now = sealed()
@@ -90,12 +90,12 @@ print("\n--- The right key again")
 stack("start_copy 1 -e PAYMENTS_TIMER=off")
 one = Server("copy-1")
 assert one.ready()
-again = {"topup": one.post("/topups", TOPUP, token=rita.token, key="practice-topup"), "details": one.call("PUT", "/apps/shop/payout-details", DETAILS, proof="shop", key="practice-details")}
+again = {"topup": one.post("/v1/topups", TOPUP, token=rita.token, key="practice-topup"), "details": one.call("PUT", "/v1/apps/shop/payout-details", DETAILS, proof="shop", key="practice-details")}
 check("The same Idempotency-Key gives the first answer again", all(a.headers.get("idempotent-replayed") == "true" and a.body == SAVED[k].body for k, a in again.items()))
-listed = one.get("/admin/list/payouts", token=one.sign_in("admin").token).body["items"][0]["details"]
+listed = one.get("/v1/admin/list/payouts", token=one.sign_in("admin").token).body["items"][0]["details"]
 check("Both sign-ins work, the browser finishes its own, and bank details and the payout's can be read",
-      [one.get("/balance", token=u.token).status for u in (rita, old)] == [200, 200] and one.get(CALLBACK, headers={"cookie": cookie}).status == 303
-      and one.get("/apps/shop/payout-details", proof="shop").body["details"]["legal_name"] == "Shop LLP" and listed == DETAILS)
+      [one.get("/v1/balance", token=u.token).status for u in (rita, old)] == [200, 200] and one.get(CALLBACK, headers={"cookie": cookie}).status == 303
+      and one.get("/v1/apps/shop/payout-details", proof="shop").body["details"]["legal_name"] == "Shop LLP" and listed == DETAILS)
 docker("rm", "-f", one.name)
 
 print("\n--- The same copy with the timer on, to see that this test would notice")
@@ -110,7 +110,7 @@ check("It starts at once: a webhook to the seller, and calls to Razorpay", tried
 docker("rm", "-f", f"{NAME}-awake")
 sql("UPDATE deliveries SET status='pending',attempts=0,next_at=1")
 standin.reset()
-two.post("/dev/tick")
+two.post("/v1/dev/tick")
 left = sql("SELECT count(*) FILTER (WHERE status='pending' AND attempts=0)||' of '||count(*) FROM deliveries")
 check("With a made-up key a webhook isn't sent with a wrong signature. It waits", not standin.log("webhook") and len(set(left.split(" of "))) == 1, left)
 

@@ -1,4 +1,5 @@
-# Backend checks for every pull request and merge to main. Deploy stays off until SILICON_DEPLOYS is enabled.
+# Checks the backend on a pull request to staging. A push to staging tests and stores the image, and a merge to main puts it live
+# (deploy/README.md).
 name: Backend
 
 on:

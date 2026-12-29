@@ -1,8 +1,8 @@
 # The server as pods
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
-A pod is one running copy of the server. There can be several at once, and each can stop at any moment. This folder holds the proof that this works. [`Dockerfile`](../../Dockerfile) builds the image, and [`deploy/pod.yaml`](../pod.yaml) says what a pod needs. Nothing here is live yet: today the server runs as [deploy/README.md](../README.md) describes.
+A pod is one running copy of the server. There can be several at once, and each can stop at any moment. This folder holds the proof that this works. [`Dockerfile`](../../Dockerfile) builds the image, and [`deploy/pod.yaml`](../pod.yaml) says what a pod needs. The live server runs this way too: [deploy/README.md](../README.md).
 
 ## Test it
 
@@ -30,7 +30,7 @@ What `crash.sh` checks: there is one copy, and it is killed with SIGKILL while i
 
 What `daily-check.sh` checks: two copies go through two weeks, with their clocks and Razorpay's moved together. Whatever an admin does with Check Now, the check after midnight UTC sees the whole day before: pressed at noon, pressed twice, pressed just before midnight and saved after it, and pressed while that check runs. A payment made after the click is found each time, and what was seen of a day that still went on is marked as a part of it. A payment that begins just before midnight and is captured an hour, a day or almost five days after the check is found by the next one, and counted once.
 
-What `old-data.sh` checks: a database made with the migrations 0001 to 0004, with rows in every table, is migrated twice. Every old row stays the same, and the server works on it with the old sign-ins, bank details and webhook secrets.
+What `old-data.sh` checks: a database made with the migrations 0001 to 0004, with rows in every table, is migrated twice. Every sign-in ends once (0007), a browser's saved answers are copied to its account (0008), and every other old row stays the same, and the server can still open the old sign-ins, bank details and webhook secrets.
 
 ## What the server does by itself after starting
 
@@ -49,7 +49,7 @@ With `PAYMENTS_TIMER=off` it does none of this, and says so in one line of its l
 ## Start a practice copy on real data
 
 1. Restore the copy into its own database, never the live one, and run `/server migrate` on it.
-2. Start `/server serve` with `PAYMENTS_ENVIRONMENT=staging` and `PAYMENTS_TIMER=off`. Outside production it refuses a live Razorpay key, and `/dev/*` exists only in development.
+2. Start `/server serve` with `PAYMENTS_ENVIRONMENT=staging` and `PAYMENTS_TIMER=off`. Outside production it refuses a live Razorpay key, and `/v1/dev/*` exists only in development.
 3. Give it no real secret but the address of its own database. Every name under `practice_stand_ins` in [`pod.yaml`](../pod.yaml) gets a made-up value. `PAYMENTS_ENCRYPTION_KEY` has to be 32 random bytes as base64 (`openssl rand -base64 32`), and `RAZORPAY_KEY_ID` must not start with `rzp_live_`. The others can be any text.
 4. Look for the line `PAYMENTS_TIMER is off` in its log. Without that line, stop it.
 5. What is sealed in the database can't be read there, and that is intended: sign-ins, bank details, webhook secrets and the saved answers to an `Idempotency-Key`. Whoever needs one gets `sealed_with_another_key`, or for a sign-in "Sign in again", and what is saved stays as it is. Nobody can sign in either, because Silicon Accounts doesn't know the made-up app secret.
@@ -81,4 +81,4 @@ clean_up
 - An email that was sent but not written down is sent twice. Silicon Ting knows the key and drops the second one; Postmark has no such key.
 - `migrate` of an older version leaves newer changes alone, so going back a version works from this version on.
 - 5 database connections are enough, and 2 are the least: a pass of the timed work holds one for its lock. When all are busy for 5 seconds the answer is 503 `busy`, and when they stay busy for 3 seconds `/readyz` says 503.
-- The copies in these tests run as `development`, because only then `/dev/tick` exists and services can be reached without https. The image itself is `production` unless told otherwise, and then refuses to start without live keys.
+- The copies in these tests run as `development`, because only then `/v1/dev/tick` exists and services can be reached without https. The image itself is `production` unless told otherwise, and then refuses to start without live keys.

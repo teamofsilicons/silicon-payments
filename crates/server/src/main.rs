@@ -25,15 +25,11 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use silicon_accounts_client::{AccountsClient, AppClient};
+use silicon_accounts_client::{AccountsClient, AppClient, TokenChecker};
 use sqlx::{Acquire, PgPool, Row};
-use std::{
-    collections::BTreeMap,
-    fs,
-    process::Command,
-    sync::{Arc, Mutex, OnceLock},
-    sync::atomic::{AtomicI64, AtomicU64, Ordering},
-    time::Instant,
+use std::sync::{
+    Arc,
+    atomic::{AtomicI64, Ordering},
 };
 
 pub const APP_ID: &str = "silicon-payments";
@@ -44,6 +40,8 @@ pub type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 pub struct App {
     db: PgPool,
     accounts: AccountsClient,
+    /// Whether a sign-in is live. Only `auth::actor` asks it.
+    sign_ins: TokenChecker,
     http: reqwest::Client,
     config: Arc<Config>,
     life: pod::Life,
@@ -216,9 +214,6 @@ impl App {
 
 /// How long anything waits for one of this copy's database connections before it says "busy".
 const DB_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
-static STARTED: OnceLock<Instant> = OnceLock::new();
-static REQUESTS_TOTAL: AtomicU64 = AtomicU64::new(0);
-static REQUESTS_BY_ENDPOINT: OnceLock<Mutex<BTreeMap<String, u64>>> = OnceLock::new();
 
 fn env(name: &str, default: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| default.into())
@@ -295,7 +290,7 @@ async fn serve() -> anyhow::Result<()> {
         app_secret: std::env::var("PAYMENTS_APP_SECRET").map_err(|_| anyhow::anyhow!("PAYMENTS_APP_SECRET is required"))?,
         postmark_token: env("PAYMENTS_POSTMARK_TOKEN", ""),
         postmark_url: env("PAYMENTS_POSTMARK_URL", POSTMARK),
-        // Whoever forgets this setting gets a server that refuses to start without live keys, never one with /dev/* open.
+        // Whoever forgets this setting gets a server that refuses to start without live keys, never one with /v1/dev/* open.
         environment: env("PAYMENTS_ENVIRONMENT", "production"),
         delivery: env("PAYMENTS_DELIVERY", "live"),
         admins: env("PAYMENTS_ADMINS", "").split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect(),
@@ -338,32 +333,13 @@ async fn serve() -> anyhow::Result<()> {
     let connections = number("PAYMENTS_DB_CONNECTIONS", 5, 2..=100)?;
     let drain = number("PAYMENTS_DRAIN_SECONDS", 5, 0..=15)?;
     let app = App {
+        sign_ins: TokenChecker::new(accounts.clone(), APP_ID, cfg.app_secret.as_str()),
         accounts,
         http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?,
         db: database(connections)?,
         config: Arc::new(cfg),
         life: pod::Life::new(),
     };
-    let docs = format!("See {}/docs/api.", app.config.endpoints.pages);
-    let not_found = move || std::future::ready(Error::new(404, "not_found", "This API endpoint does not exist.").hint(docs));
-    let router = Router::new()
-        .route("/health", get(health))
-        .route("/healthz", get(healthy))
-        .route("/readyz", get(ready))
-        .route("/meta", get(meta))
-        .route("/dev/clock", post(dev_clock))
-        .route("/dev/tick", post(dev_tick))
-        .route("/dev/outbox", get(dev_outbox))
-        .merge(auth::routes())
-        .merge(api::routes())
-        .merge(seller::routes())
-        .merge(admin::routes())
-        .fallback(not_found)
-        .layer(axum::middleware::from_fn_with_state(app.clone(), idempotent))
-        .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
-        .layer(axum::middleware::from_fn_with_state(app.clone(), auth::protect))
-        .layer(axum::middleware::from_fn_with_state(app.clone(), counted))
-        .with_state(app.clone());
     let listener = tokio::net::TcpListener::bind(env("PAYMENTS_BIND", "0.0.0.0:8080")).await?;
     tracing::info!(address=%listener.local_addr()?, environment = app.config.environment, "Silicon Payments listening");
     if !timer {
@@ -378,7 +354,7 @@ async fn serve() -> anyhow::Result<()> {
         }
     });
     let (close, closed) = tokio::sync::oneshot::channel::<()>();
-    let mut server = tokio::spawn(axum::serve(listener, router).with_graceful_shutdown(async { closed.await.unwrap_or(()) }).into_future());
+    let mut server = tokio::spawn(axum::serve(listener, router(app.clone())).with_graceful_shutdown(async { closed.await.unwrap_or(()) }).into_future());
     tokio::select! {
         _ = stop => {}
         ended = &mut server => { ended??; anyhow::bail!("The server stopped listening by itself") }
@@ -402,18 +378,71 @@ async fn serve() -> anyhow::Result<()> {
     tracing::info!("Stopped");
     Ok(())
 }
+fn router(app: App) -> Router {
+    let docs = format!("See {}/docs/api.", app.config.endpoints.pages);
+    let not_found = move || std::future::ready(Error::new(404, "not_found", "This API endpoint does not exist.").hint(docs));
+    Router::new()
+        .route("/healthz", get(healthy))
+        // The same answer for people and tools. No counts: it is public.
+        .route("/health", get(healthy))
+        .route("/readyz", get(ready))
+        .route("/v1/meta", get(meta))
+        .route("/v1/dev/clock", post(dev_clock))
+        .route("/v1/dev/tick", post(dev_tick))
+        .route("/v1/dev/outbox", get(dev_outbox))
+        .merge(auth::routes())
+        .merge(api::routes())
+        .merge(seller::routes())
+        .merge(admin::routes())
+        .fallback(not_found)
+        .layer(axum::middleware::from_fn_with_state(app.clone(), idempotent))
+        .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), auth::protect))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), auth::cross_origin))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), counted))
+        .with_state(app)
+}
+/// A server for the tests of the code around the routes: none of its neighbours answers, not even the database.
+#[cfg(test)]
+fn app_without_neighbours(pages: &str) -> App {
+    const NOBODY: &str = "http://127.0.0.1:9";
+    let endpoints = endpoints::Endpoints::read(|name| match name {
+        "SILICON_PAYMENTS_URL" => Some(pages.to_owned()),
+        "SILICON_ACCOUNTS_BACKEND_URL" => Some(NOBODY.to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    let accounts = AccountsClient::builder().base_url(NOBODY).allow_insecure_http(true).build().unwrap();
+    App {
+        sign_ins: TokenChecker::new(accounts.clone(), APP_ID, "made-up"),
+        accounts,
+        http: reqwest::Client::new(),
+        db: sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://postgres@127.0.0.1:9/none").unwrap(),
+        config: Arc::new(Config {
+            app_secret: "made-up".into(),
+            endpoints,
+            postmark_token: String::new(),
+            postmark_url: NOBODY.into(),
+            environment: "staging".into(),
+            delivery: "local".into(),
+            admins: vec![],
+            key: vec![0; 32],
+            rzp_key_id: String::new(),
+            gstin: String::new(),
+            legal_name: String::new(),
+            address: String::new(),
+            rzp_key_secret: "made-up".into(),
+            rzp_webhook_secret: "made-up".into(),
+            rzp_url: NOBODY.into(),
+            fx_url: NOBODY.into(),
+        }),
+        life: pod::Life::new(),
+    }
+}
 const POSTMARK: &str = "https://api.postmarkapp.com/email";
 
 /// Every request counts as running until it is answered. A copy that stops asks its callers to connect again elsewhere.
 async fn counted(State(app): State<App>, req: Request, next: Next) -> Response {
-    STARTED.get_or_init(Instant::now);
-    let endpoint = req.extensions().get::<MatchedPath>().map(|matched| matched.as_str().to_owned()).unwrap_or_else(|| "<unmatched>".to_owned());
-    if !matches!(endpoint.as_str(), "/health" | "/healthz" | "/readyz") {
-        REQUESTS_TOTAL.fetch_add(1, Ordering::Relaxed);
-        if let Ok(mut values) = REQUESTS_BY_ENDPOINT.get_or_init(|| Mutex::new(BTreeMap::new())).lock() {
-            *values.entry(endpoint).or_default() += 1;
-        }
-    }
     let _running = app.life.running();
     let mut response = next.run(req).await;
     if app.life.stopping() {
@@ -433,17 +462,18 @@ fn can_be_saved(v: &Value) -> bool {
         _ => true,
     }
 }
-async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Response {
+async fn idempotent(State(app): State<App>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_owned();
     if req.uri().path_and_query().is_some_and(|p| p.as_str().contains("%00")) {
         return invalid("The address has a character that can't be used.").into_response();
     }
     let changes = !matches!(req.method().as_str(), "GET" | "HEAD" | "OPTIONS");
     if !changes
-        || !path.starts_with("/")
-        || path.starts_with("/auth/")
-        || path.starts_with("/dev/")
-        || path == "/razorpay/webhook"
+        || !path.starts_with("/v1/")
+        || path.starts_with("/v1/auth/")
+        || path.starts_with("/v1/dev/")
+        || path == "/v1/razorpay/webhook"
+        || req.extensions().get::<MatchedPath>().is_none()
     {
         return next.run(req).await;
     }
@@ -455,12 +485,19 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
     if key.is_empty() || key.len() > 200 {
         return invalid("Idempotency-Key must be 1 to 200 characters.").into_response();
     }
-    // A key belongs to whoever sent it: an app is the same app when it retries with a freshly issued proof.
-    let scope = match auth::seller_proof(&app, req.headers()).await {
-        // Not hashed, so no made-up credential can ever match it.
-        Ok(Some(seller)) => format!("app:{seller}"),
-        Err(e) if e.status >= 500 => return e.into_response(),
-        _ => hash(&auth::credential(req.headers()).unwrap_or_default()),
+    // A key belongs to the app or the account that sent it, not to the proof or sign-in it came with: a retry may come with
+    // a newer one. Whoever can't be recognised right now is told so, and gets no saved answer.
+    let (scope, account) = match auth::seller_proof(&app, req.headers()).await {
+        Ok(Some(seller)) => {
+            // It acts as the app alone, so what is saved for the app is never what an account did.
+            req.headers_mut().remove("cookie");
+            (format!("app:{seller}"), None)
+        }
+        Ok(None) => match auth::actor(&app, req.headers()).await {
+            Ok(a) => (format!("account:{}", a.uuid), Some(a)),
+            Err(e) => return e.into_response(),
+        },
+        Err(e) => return e.into_response(),
     };
     let (parts, body) = req.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else {
@@ -510,7 +547,11 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
                     .hint("Retry in a moment with the same key.")),
             };
         }
-        let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+        let change = next.run(Request::from_parts(parts, Body::from(bytes)));
+        let response = match account {
+            Some(a) => auth::already_checked(a, change).await,
+            None => change.await,
+        };
         let status = response.status();
         let (head, body) = response.into_parts();
         let bytes = axum::body::to_bytes(body, 8 * 1024 * 1024).await.map_err(|_| internal())?;
@@ -540,53 +581,6 @@ async fn idempotent(State(app): State<App>, req: Request, next: Next) -> Respons
 /// This program runs. It asks nobody, so nobody else's trouble gets it restarted.
 async fn healthy() -> Json<Value> {
     Json(json!({"ready":true,"service":APP_ID,"version":env!("CARGO_PKG_VERSION")}))
-}
-
-async fn health() -> Json<Value> {
-    Json(health_snapshot())
-}
-
-fn health_snapshot() -> Value {
-    let by_endpoint = REQUESTS_BY_ENDPOINT.get_or_init(|| Mutex::new(BTreeMap::new())).lock().map(|values| values.clone()).unwrap_or_default();
-    let memory_used = fs::read_to_string("/proc/self/status").ok().and_then(|status| status.lines().find_map(|line| {
-        line.strip_prefix("VmRSS:")?.split_whitespace().next()?.parse::<u64>().ok().map(|kb| kb * 1024)
-    }));
-    let memory_total = fs::read_to_string("/proc/meminfo").ok().and_then(|info| info.lines().find_map(|line| {
-        line.strip_prefix("MemTotal:")?.split_whitespace().next()?.parse::<u64>().ok().map(|kb| kb * 1024)
-    }));
-    let (storage_used, storage_total) = match Command::new("df").args(["-kP", "/"]).output() {
-        Ok(output) => match String::from_utf8_lossy(&output.stdout).lines().nth(1) {
-            Some(line) => {
-                let mut fields = line.split_whitespace();
-                let total = fields.nth(1).and_then(|value| value.parse::<u64>().ok()).map(|kb| kb * 1024);
-                let used = fields.next().and_then(|value| value.parse::<u64>().ok()).map(|kb| kb * 1024);
-                (used, total)
-            }
-            None => (None, None),
-        },
-        Err(_) => (None, None),
-    };
-    json!({
-        "status": "ok", "service": APP_ID,
-        "uptime_seconds": STARTED.get_or_init(Instant::now).elapsed().as_secs(),
-        "memory": {"used_bytes": memory_used, "total_bytes": memory_total},
-        "storage": {"used_bytes": storage_used, "total_bytes": storage_total},
-        "requests_total": REQUESTS_TOTAL.load(Ordering::Relaxed),
-        "requests_by_endpoint": by_endpoint,
-        "process": {"pid": std::process::id()}
-    })
-}
-
-#[cfg(test)]
-mod health_tests {
-    #[test]
-    fn health_snapshot_has_stable_fields() {
-        let value = super::health_snapshot();
-        for field in ["status", "service", "uptime_seconds", "memory", "storage", "requests_total", "requests_by_endpoint", "process"] {
-            assert!(value.get(field).is_some(), "missing health field {field}");
-        }
-        assert_eq!(value["status"], "ok");
-    }
 }
 /// This copy can work: its database answers and has every change this version needs. No other service is asked, or a
 /// slow neighbour would stop all copies at once.

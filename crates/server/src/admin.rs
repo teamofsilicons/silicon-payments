@@ -2,24 +2,24 @@
 //! Everything an admin does is kept in the history with who did it and why. None of this is in the CLI or package.
 use super::*;
 use crate::api::{Q, limit_of};
-use crate::auth::Actor;
+use crate::auth::{Actor, read};
 use crate::ledger::{self, Entry};
 use crate::notify::tell;
 use axum::extract::{Path, Query};
 
 pub fn routes() -> Router<App> {
     Router::new()
-        .route("/admin/overview", get(overview))
-        .route("/admin/list/{what}", get(list))
-        .route("/admin/economics", get(economics))
-        .route("/admin/sellers/{app}/{action}", post(seller_action))
-        .route("/admin/payments/{id}/reverse", post(reverse_payment))
-        .route("/admin/subscriptions/{id}/refund", post(refund_subscription))
-        .route("/admin/balances/{id}/refund-unused", post(refund_unused))
-        .route("/admin/balances/{id}/{action}", post(balance_action))
-        .route("/admin/budgets/{id}/{action}", post(budget_action))
-        .route("/admin/payouts/{id}/{action}", post(payout_action))
-        .route("/admin/reconcile", post(reconcile_now))
+        .route("/v1/admin/overview", read(overview))
+        .route("/v1/admin/list/{what}", read(list))
+        .route("/v1/admin/economics", read(economics))
+        .route("/v1/admin/sellers/{app}/{action}", post(seller_action))
+        .route("/v1/admin/payments/{id}/reverse", post(reverse_payment))
+        .route("/v1/admin/subscriptions/{id}/refund", post(refund_subscription))
+        .route("/v1/admin/balances/{id}/refund-unused", post(refund_unused))
+        .route("/v1/admin/balances/{id}/{action}", post(balance_action))
+        .route("/v1/admin/budgets/{id}/{action}", post(budget_action))
+        .route("/v1/admin/payouts/{id}/{action}", post(payout_action))
+        .route("/v1/admin/reconcile", post(reconcile_now))
 }
 
 async fn admin(app: &App, h: &HeaderMap) -> Result<Actor> {

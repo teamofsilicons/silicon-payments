@@ -47,7 +47,7 @@ A request whose body is not JSON, or that lacks `Content-Type: application/json`
 | `invalid_input` | 422 | A field is missing or has a value that is not accepted. The message names the field. | Fix that field. |
 | `idempotency_key_required` | 400 | A change was sent without an `Idempotency-Key` header. | Send any unique value of 1 to 200 characters. |
 | `idempotency_key_reused` | 422 | The key was already used for a different change. | Use a new key for a new change. |
-| `in_progress` | 409 | The first attempt with this key is still running. | Retry in a moment with the same key. |
+| `in_progress` | 409 | The first attempt with this key is still running. | Retry in a moment with the same key. If it stays, the server was stopped in the middle and never repeats it: look whether the change was made before you send it with a new key. |
 | `not_found` | 404 | There is no such API endpoint. | Check the path against [API](api.md). |
 | `invalid_origin` | 403 | A browser sent a change from another site. | Call the API from your server, not from a page on another origin. |
 | `origin_required` | 403 | A change came with the browser session cookie but no `Origin` and no `Authorization` header. | Send `Authorization: Bearer ...`. |
@@ -173,7 +173,7 @@ A renewal that cannot be paid is not returned as an error to anyone, because nob
 | `invalid_proof` | 403 | The `Authorization: Proof ...` value is not a valid app proof for Silicon Payments. | Issue an App verification proof with `receiving_app` `silicon-payments` and the scope `payments.sell`. Proofs expire, so issue a new one. |
 | `wrong_app` | 403 | The proof is from one app and the path names another. | Use the app id of the app that issued the proof. |
 | `not_an_author` | 403 | The signed-in account is not an author of the app. | Authors are managed in Silicon Apps. An app's own server can call with a proof instead. |
-| `not_your_demo` | 403 | The app id is another account's demo shop. | Use your own. The hint names it, and so does `GET /apps`. |
+| `not_your_demo` | 403 | The app id is another account's demo shop. | Use your own. The hint names it, and so does `GET /v1/apps`. |
 | `not_your_customer` | 403 | A demo shop's checkout named a `customer` who is not you, one of your Silicons or a member of your org. | Leave `customer` out to buy it yourself. |
 | `demo_only` | 403 | A demo shop was asked for something only a real app has: live mode, access, the agreement, payout details, a payout or a webhook URL. | Use `mode=test`, or do it for a real app. |
 | `app_not_found` | 404 | The app id is not an app or interface known to Silicon Accounts. | Check the app id. |
@@ -194,6 +194,7 @@ A renewal that cannot be paid is not returned as an error to anyone, because nob
 | `payout_details_needed` | 422 | A payout was asked for and no payout details are saved. | Send `legal_name`, `country`, `bank` and `tax` with the request. |
 | `payouts_frozen` | 403 | Team of Silicons froze payouts for this seller. | Write to Team of Silicons to find out why. |
 | `payouts_held` | 409 | The bank details changed less than 48 hours ago. `data.held_until` says when the hold ends. | Wait until then. |
+| `payout_details_changed` | 409 | The country of the bank account was changed while this payout was asked for. | Look at the details and ask again, with a new key. |
 | `below_minimum` | 409 | Available earnings are under $50.00. `data` has `available_cents` and `pending_cents`. | Wait for the hold to pass, or for more sales. |
 | `confirm_cost` | 409 | Sending the payout costs money and the cost was not confirmed. `data` is the quote. | Send `confirm_cost_cents` with the cost from the quote. |
 

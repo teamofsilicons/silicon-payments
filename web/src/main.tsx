@@ -15,7 +15,7 @@ import { ToastStack, ToastStackProvider, useToastStack } from "@teamofsilicons/s
 import "allo-font/allo.css";
 import "@teamofsilicons/silicon-ui/styles.css";
 import "./styles.css";
-import { CHANGED, api, navigate, setMode, signIn, useLinks, useLoad, useMode, usePath, type Mode } from "./api";
+import { CHANGED, api, navigate, setMode, signIn, signInUrl, switchAccount, useLinks, useLoad, useMode, usePath, type Mode } from "./api";
 import { AddMoney, Budgets, FinishTopUp, History, Org, PaymentPage, Payments, Requests, Subscriptions } from "./account";
 import { Admin } from "./admin";
 import { Checkout } from "./checkout";
@@ -35,8 +35,7 @@ export type Me = {
   admin: boolean;
 };
 
-/** Silicon Accounts' account chooser: it lists the person's own and work accounts. */
-const ADD_ACCOUNT = "/auth/start?prompt=select_account";
+const ADD_ACCOUNT = signInUrl("/", true);
 
 /** Whether the page shows pretend money: a demo always does, and what admins decide about is always real. */
 const pretend = (path: string, mode: Mode) => /^\/(sell\/)?demo(\/|$)/.test(path) || (mode === "test" && !/^\/admin(\/payouts|\/sellers|\/reconciliations)?$/.test(path));
@@ -47,13 +46,13 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
   const mode = useMode();
   const { toast } = useToastStack();
   const carbon = me.kind === "carbon";
-  const requests = useLoad<{ items: unknown[] }>(carbon ? `/requests?mode=${mode}&status=open` : null);
+  const requests = useLoad<{ items: unknown[] }>(carbon ? `/v1/requests?mode=${mode}&status=open` : null);
   // Answering one changes the count beside it.
   useEffect(() => {
     window.addEventListener(CHANGED, requests.reload);
     return () => window.removeEventListener(CHANGED, requests.reload);
   }, [requests.reload]);
-  const others = useLoad<{ accounts: Account[] }>("/auth/accounts").data?.accounts ?? [];
+  const others = useLoad<{ accounts: Account[] }>("/v1/auth/accounts").data?.accounts ?? [];
   const waiting = requests.data?.items.length ?? 0;
   const links = useLinks();
   const at = (href: string) => (href === "/" ? path === "/" || path.startsWith("/add-money") : path === href || path.startsWith(`${href}/`));
@@ -85,12 +84,11 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
     ));
 
   const signOut = async () => {
-    await api("/auth/logout", "POST").catch(() => undefined);
+    await api("/v1/auth/logout", "POST").catch(() => undefined);
     location.assign("/");
   };
   const switchTo = (uuid: string) =>
-    // A full page load, so nothing of the last account stays on the page.
-    api("/auth/switch", "POST", { account_uuid: uuid }).then(() => location.assign("/"), (error: Error) => toast({ type: "error", title: error.message }));
+    switchAccount(uuid).catch((error: Error) => toast({ type: "error", title: error.message }));
   const line = (account: Account) => (account.org_name ? `${account.id} · ${account.org_name}` : account.id);
   const signedIn = [{ ...me.account, org_name: me.org?.name }, ...others];
 
@@ -109,7 +107,7 @@ function Shell({ me, path, children }: { me: Me; path: string; children: ReactNo
     if (id === "mode") setMode(mode === "test" ? "live" : "test");
     else if (id === "sign-out") void signOut();
     else if (id.startsWith("account:")) void switchTo(id.slice(8));
-    else if (id.startsWith("/auth/") || id.startsWith("http")) location.assign(id);
+    else if (id.startsWith("http")) location.assign(id);
     else navigate(id);
   };
 
@@ -194,7 +192,7 @@ function Routes({ me, path }: { me: Me; path: string }) {
 
 function App() {
   const path = usePath();
-  const me = useLoad<Me>("/me");
+  const me = useLoad<Me>("/v1/me");
   // Links inside the site change the page without loading the site again.
   useEffect(() => {
     const follow = (event: MouseEvent) => {
