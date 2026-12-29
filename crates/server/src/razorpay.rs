@@ -7,7 +7,7 @@ fn hmac_hex(secret: &str, message: &[u8]) -> String {
     mac.update(message);
     mac.finalize().into_bytes().iter().map(|b| format!("{b:02x}")).collect()
 }
-fn same(a: &str, b: &str) -> bool {
+pub fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 /// Whether Razorpay refused an order because its receipt was used before ("Duplicate request").
