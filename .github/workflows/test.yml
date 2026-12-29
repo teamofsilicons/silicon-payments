@@ -175,6 +175,7 @@ jobs:
       - name: Check the types and build
         working-directory: web
         run: pnpm build
-      - name: Where each address goes on Vercel
+      # money.test.mjs opens the built site in the runner's Google Chrome, with a made-up server.
+      - name: Amounts in the browser, and where each address goes on Vercel
         working-directory: web
         run: pnpm test
