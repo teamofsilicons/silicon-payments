@@ -23,10 +23,11 @@ defaults:
 
 jobs:
   # Says whether anything besides plain texts changed. When in doubt, the answer is yes.
-  # A run started by hand skips this, so it has no answer and everything runs.
+  # A run started by hand, or by a push to staging, skips this, so it has no answer and everything runs. All of staging goes to
+  # main, also what an earlier push changed.
   changes:
     name: What changed
-    if: ${{ github.event_name != 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -39,7 +40,7 @@ jobs:
       - id: decide
         env:
           # A pull request is checked out as if already merged, so HEAD^1 is main without it.
-          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+          BEFORE: HEAD^1
           # docs/ is not on this list: it is built into the command and the website.
           TEXTS: ^(understanding/.*|((crates/[^/]+|deploy|scripts|web)/)?README\.md)$
         run: |
