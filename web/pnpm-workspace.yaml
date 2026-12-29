@@ -1,5 +1,11 @@
 # Published less than a day before it was taken; only this version. Can go with the next update.
 minimumReleaseAgeExclude:
   - '@teamofsilicons/silicon-ui@0.10.0'
+# Two changes to the Money input:
+# 1. A typed "10,50" was read as $1,050.00 and a pasted "10.000" as $10,000.00. Text with two readings now stays as written and has
+#    no value. This is the package's own fix, compiled by its own build. It is part of 0.10.1: with 0.10.1 or newer, take it out.
+# 2. One line of ours: onFocus drops the ".00" of a settled amount, so typing goes on behind the dollars. 0.10.1 doesn't have it,
+#    so it needs a new patch for that version.
+# money.test.mjs checks both.
 patchedDependencies:
   '@teamofsilicons/silicon-ui@0.10.0': patches/@teamofsilicons__silicon-ui@0.10.0.patch
