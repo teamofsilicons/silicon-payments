@@ -37,7 +37,7 @@ pnpm dev            # http://localhost:8861, with the server from scripts/dev.py
 pnpm build          # checks the types, then builds into dist/
 ```
 
-`pnpm preview` shows the built site. To use it with the local server, build it for that one: `SILICON_PAYMENTS_BACKEND_URL=http://localhost:8860 pnpm build`, and start `pnpm preview` with the same setting. `pnpm test` checks what `vercel.json` does with each kind of address. There are no browser tests. `scripts/acceptance.py` tests the same rules through the API.
+`pnpm preview` shows the built site. To use it with the local server, build it for that one: `SILICON_PAYMENTS_BACKEND_URL=http://localhost:8860 pnpm build`, and start `pnpm preview` with the same setting. `pnpm test` checks two things. `vercel.test.mjs` reads what `vercel.json` does with each kind of address. `money.test.mjs` opens the built site in Google Chrome, which has to be installed, with a made-up server: it types and pastes amounts in every place that asks for one, and compares what is shown with what would be sent. `scripts/acceptance.py` tests the same rules through the API.
 
 ## Settings and addresses
 
@@ -49,5 +49,6 @@ In the backend. The browser keeps only small choices: live or test mode, the app
 
 ## Things that surprise people
 
+- An amount with two readings, such as `10,50`, has no value: the field keeps the text, says how to write it, and nothing is sent. Every amount field is `Dollars` in `src/ui.tsx`. The fix is in the package patch until Silicon UI 0.10.1 is installed; `pnpm-workspace.yaml` says which part of the patch can go then.
 - The site has no API. `/v1/*` here answers 404.
 - A change in `docs/` changes this site too.

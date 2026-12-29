@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@teamofsilicons/silicon-ui@0.10.0':
-    hash: bab7f2fe7e538f9880944e78f976a5061a98c1060d3c015bed0a66c1b4b593ac
+    hash: 2604443cc8eee8231aa195db36430b1806f24f0644e6855047236c23065ecd15
     path: patches/@teamofsilicons__silicon-ui@0.10.0.patch
 
 importers:
@@ -15,7 +15,7 @@ importers:
     dependencies:
       '@teamofsilicons/silicon-ui':
         specifier: 0.10.0
-        version: 0.10.0(patch_hash=bab7f2fe7e538f9880944e78f976a5061a98c1060d3c015bed0a66c1b4b593ac)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.10.0(patch_hash=2604443cc8eee8231aa195db36430b1806f24f0644e6855047236c23065ecd15)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       allo-font:
         specifier: ^1.2.4
         version: 1.2.4
@@ -59,6 +59,9 @@ importers:
       '@types/topojson-client':
         specifier: ^3.1.5
         version: 3.1.5
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -822,6 +825,11 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   postcss@8.5.34:
     resolution: {integrity: sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==}
     engines: {node: ^10 || ^12 || >=14}
@@ -1487,7 +1495,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@teamofsilicons/silicon-ui@0.10.0(patch_hash=bab7f2fe7e538f9880944e78f976a5061a98c1060d3c015bed0a66c1b4b593ac)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@teamofsilicons/silicon-ui@0.10.0(patch_hash=2604443cc8eee8231aa195db36430b1806f24f0644e6855047236c23065ecd15)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@radix-ui/react-accordion': 1.3.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-checkbox': 1.4.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1658,6 +1666,8 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.66.1: {}
 
   postcss@8.5.34:
     dependencies:
