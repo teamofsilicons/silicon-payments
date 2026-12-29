@@ -38,9 +38,9 @@ for table, names in columns.items():
 sql("SELECT setval(pg_get_serial_sequence('earnings','id'),1000),setval(pg_get_serial_sequence('deliveries','seq'),1000),setval(pg_get_serial_sequence('outbox','id'),1000),setval(pg_get_serial_sequence('history','id'),1000),setval(pg_get_serial_sequence('reconciliations','id'),1000)", "old")
 
 
-# The answer rita got, as if her browser had asked: a browser's were kept under its sign-in.
+# The answer rita got, as it was kept then. This server keeps it under her account; the one before kept a browser's under its sign-in.
 SIGN_IN = hashlib.sha256(rita.token.encode()).hexdigest()
-sql(f"INSERT INTO operations SELECT '{SIGN_IN}',key,request,status,response,created_at FROM operations WHERE key='practice-topup'", "old")
+sql(f"UPDATE operations SET scope='{SIGN_IN}' WHERE scope='account:{rita.uuid}' AND key='practice-topup'", "old")
 
 
 def everything():
