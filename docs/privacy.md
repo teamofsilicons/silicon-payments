@@ -25,7 +25,7 @@ To take payments, keep your balance right, give receipts, pay sellers, answer yo
 - **Your org's owners and admins** see what you spend from the org's balance. **A Silicon's custodian** sees what it spends.
 - **Anyone signed in** who knows your account id can see your name and photo.
 - **Other Team of Silicons services** sign you in, tell us your org and deliver our notices.
-- **Amazon Web Services and Vercel** run our servers. Our database is in India.
+- **Amazon Web Services and Vercel** run our servers. Our database is in India. It moved there on 26 December 2026, and encrypted backups from before are still in the United States.
 - **Google and the app's own site** can see your internet address at a checkout that uses the app's own font or logo.
 - **Authorities,** when the law requires it.
 
@@ -39,7 +39,7 @@ Connections to us and our backups are encrypted, and so are sellers' bank and ta
 
 ## How long we keep it
 
-Payment records, including the history of a balance and the notes in it, are kept for at least 8 years, because Indian company law requires records to be kept that long. We never change them. We keep the rest until you ask us to delete it. Backups are gone within about 60 days.
+Payment records, including the history of a balance and the notes in it, are kept for at least 8 years, because Indian company law requires records to be kept that long. We never change them. We keep the rest until you ask us to delete it. Backups are gone within about 60 days, except the encrypted copies we made for the move to India: they have no end date yet.
 
 ## What you can ask for
 

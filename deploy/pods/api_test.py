@@ -20,7 +20,9 @@ from pods import HERE, NAME, Server, StandIn, User, at_once, check, check_logs, 
 HUGE = 10**18
 LONG = "x" * 200_000
 ROUTES, READS = set(), set()  # READS: the ones that may use what is remembered about a sign-in
-for source in glob.glob(f"{HERE}/../../crates/server/src/*.rs"):
+for source in glob.glob(f"{HERE}/../../crates/server/src/**/*.rs", recursive=True):
+    if source.endswith("_tests.rs"):  # only tests: their routes belong to a stand-in, not to the server
+        continue
     for path, methods in re.findall(r'\.route\("([^"]+)",\s*(.+)\)\s*$', open(source, encoding="utf-8").read(), re.M):
         named = re.findall(r"\b(get|read|post|put|patch|delete)\(", methods)
         READS |= {f"GET {path}" for m in named if m == "read"}

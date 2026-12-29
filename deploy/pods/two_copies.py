@@ -11,7 +11,7 @@ import time
 import urllib.parse
 import uuid
 
-from pods import (HERE, NAME, Server, StandIn, at_once, check, check_log_lines, confirm, docker, finish, razorpay_says, rows, sql, stack, without_database)
+from pods import (HERE, NAME, TOKENS, Server, StandIn, at_once, check, check_log_lines, confirm, docker, finish, razorpay_says, rows, sql, stack, without_database)
 
 PRICE = 700
 LOGS = []
@@ -160,8 +160,9 @@ state = urllib.parse.parse_qs(urllib.parse.urlsplit(started.headers["location"])
 cookie = started.headers["set-cookie"].split(";")[0]
 standin.reset()
 back = at_once(*[lambda c=c: c.get(f"/v1/auth/callback?state={state}&code=code-asha-{state[:6]}", headers={"cookie": cookie}) for c in both * 2])
-sessions = {re.search(r"sp_session=([^;]+)", " ".join(a.headers.get_all("set-cookie") or [])).group(1) for a in back if a.status == 303}
-check("1 A browser sign-in started at copy 1 and finished at both at once makes one session",
+sessions = [token for a in back for token in re.findall(r"sp_session=([^;]+)", " ".join(a.headers.get_all("set-cookie") or []))]
+TOKENS.update([cookie.split("=")[1], *sessions])
+check("1 A browser sign-in started at copy 1 and finished at both at once makes one session, and one answer has its cookie",
       [a.status for a in back] == [303] * 4 and len(sessions) == 1 and len(standin.log("exchange")) == 1, f"{[a.status for a in back]}, {len(sessions)} session, {len(standin.log('exchange'))} exchange")
 
 docker("pause", f"{NAME}-standin")

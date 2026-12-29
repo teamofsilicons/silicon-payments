@@ -73,7 +73,7 @@ A request whose body is not JSON, or that lacks `Content-Type: application/json`
 | `carbon_only` | 403 | A Silicon tried something only a Carbon does: adding money, managing a balance, giving budgets. | A Silicon asks instead: `silicon-payments requests money AMOUNT`. |
 | `org_admin_only` | 403 | A member of an org tried to manage its balance. Only owners and admins do. | Ask an owner or admin of the org. |
 | `no_custodian` | 403 | A Silicon with no custodian tried to use a balance. | A Carbon must accept being its custodian in Silicon Accounts first. |
-| `invalid_state` | 400 | Browser sign-in: the callback does not belong to this browser. | Start sign-in again. |
+| `invalid_state` | 400 | Browser sign-in: this browser did not start this sign-in, or started it just before an update. | Start sign-in again. |
 | `expired_state` | 400 | Browser sign-in took longer than 10 minutes. | Start sign-in again. |
 | `sign_in_cancelled` | 400 | Browser sign-in was cancelled at Silicon Accounts. | Start sign-in again. |
 | `sign_in_ended` | 409 | In a browser you switched to another account whose sign-in has ended. | Sign in to it again with Add Another Account. |

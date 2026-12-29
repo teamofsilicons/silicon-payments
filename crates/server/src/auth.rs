@@ -16,6 +16,8 @@ const COOKIE: &str = "sp_session";
 /// The other accounts signed in on this browser: their session tokens, joined with dots.
 const OTHERS: &str = "sp_accounts";
 const COOKIE_SECONDS: i64 = 77_760_000;
+/// So many sign-ins can be open in one browser, each in its own tab.
+const OPEN_SIGN_INS: usize = 3;
 
 pub fn routes() -> Router<App> {
     Router::new()
@@ -475,16 +477,27 @@ async fn store_session(app: &App, token: &str, v: &Value) -> Result<Value> {
         .await?;
     Ok(profile)
 }
-/// Sign-in only ever returns to a page of this site. Browsers read `\` as `/` and skip control characters.
+/// Sign-in only ever returns to a page of this site. Browsers read `\` as `/` and skip control characters. An address has
+/// no spaces or letters like é in it: browsers write those as %20 and %C3%A9.
 fn own_page(path: &str) -> bool {
-    path.starts_with('/') && !path.starts_with("//") && path.len() <= 2_000 && !path.contains(|c: char| c == '\\' || c.is_control())
+    path.starts_with('/') && !path.starts_with("//") && path.len() <= 2_000 && path.bytes().all(|b| b.is_ascii_graphic() && b != b'\\')
 }
 /// The full address of a page of this site: only ever our own address, with a checked path behind it.
 fn page(pages: &str, path: &str) -> String {
     format!("{pages}{}", if own_page(path) { path } else { "/" })
 }
-async fn start(State(app): State<App>, Query(q): Query<HashMap<String, String>>) -> Result<Response> {
-    let (state, pkce, token) = (random(), pkce_pair(), random());
+/// The start of the name of a browser's cookies for the sign-ins it has open. Over https, `__Host-` makes browsers refuse one
+/// that another address under our domain tries to set.
+fn login_cookies(app: &App) -> &'static str {
+    if app.config.endpoints.pages.starts_with("https://") { "__Host-sp_login_" } else { "sp_login_" }
+}
+/// Each sign-in has its own cookie, so two tabs don't get in each other's way.
+fn login_cookie(app: &App, flow: &str) -> String {
+    format!("{}{}", login_cookies(app), &flow[..16])
+}
+async fn start(State(app): State<App>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Result<Response> {
+    // `browser` proves at the end that it is the same browser. It is only ever in the cookie; `state` is in addresses.
+    let (state, pkce, token, browser) = (random(), pkce_pair(), random(), random());
     let mut asked = AuthorizeParams::new(APP_ID, format!("{}/auth/callback", app.config.endpoints.pages))
         .scopes(["profile", "email", "timezone"])
         .state(&state)
@@ -492,37 +505,50 @@ async fn start(State(app): State<App>, Query(q): Query<HashMap<String, String>>)
     asked.prompt = q.get("prompt").filter(|p| matches!(p.as_str(), "login" | "select_account")).cloned();
     let url = app.accounts.authorize_url(&asked).await?;
     let return_to = q.get("return_to").filter(|p| own_page(p)).cloned().unwrap_or("/".into());
-    sqlx::query("INSERT INTO oauth_flows(state_hash,verifier,session_token,return_to,created_at) VALUES($1,$2,$3,$4,$5)")
-        .bind(hash(&state))
+    let flow = hash(&state);
+    sqlx::query("INSERT INTO oauth_flows(state_hash,verifier,session_token,return_to,created_at,browser_hash) VALUES($1,$2,$3,$4,$5,$6)")
+        .bind(&flow)
         .bind(app.seal(&json!({"verifier":pkce.verifier}))?)
         .bind(app.seal(&json!({"token":token}))?)
         .bind(return_to)
         .bind(now())
+        .bind(hash(&browser))
         .execute(&app.db)
         .await?;
     let mut r = Redirect::to(url.as_str()).into_response();
-    r.headers_mut().insert("set-cookie", set_cookie(&app, "sp_login", &state, SIGN_IN_SECONDS).parse().map_err(|_| internal())?);
+    r.headers_mut().append("set-cookie", set_cookie(&app, &login_cookie(&app, &flow), &browser, SIGN_IN_SECONDS).parse().map_err(|_| internal())?);
+    // Browsers send the oldest first.
+    let sent = header(&h, "cookie").unwrap_or_default();
+    let open: Vec<_> = sent.split(';').filter_map(|c| Some(c.trim().split_once('=')?.0)).filter(|name| name.starts_with(login_cookies(&app))).collect();
+    for name in open.iter().rev().skip(OPEN_SIGN_INS - 1) {
+        r.headers_mut().append("set-cookie", set_cookie(&app, name, "", 0).parse().map_err(|_| internal())?);
+    }
     Ok(r)
 }
 /// Makes the session of a sign-in that comes back from Accounts, once, whichever copies the browser reaches.
-/// Answers its token and the page to return to.
-async fn finish_sign_in(app: &App, flow: &str, code: Option<String>) -> Result<(String, String)> {
+/// Answers the page to return to, and the session's token to the one request that finished it. The browser may ask again: it
+/// has its session already, so it only gets the page. `browser` is what its cookie for this sign-in holds.
+async fn finish_sign_in(app: &App, flow: &str, browser: &str, code: Option<String>) -> Result<(Option<String>, String)> {
     let mut mine = None;
     for _ in 0..150 {
-        let row = sqlx::query("SELECT verifier,session_token,return_to,finished FROM oauth_flows WHERE state_hash=$1 AND created_at>$2")
+        let row = sqlx::query("SELECT verifier,session_token,return_to,finished,browser_hash FROM oauth_flows WHERE state_hash=$1 AND created_at>$2")
             .bind(flow)
             .bind(now() - SIGN_IN_SECONDS)
             .fetch_optional(&app.db)
             .await?
             .ok_or_else(|| Error::new(400, "expired_state", "This sign-in expired. Start again."))?;
-        let saved = app.unseal(row.get("session_token"))?;
-        let token = string(&saved, "token")?.to_owned();
+        // Empty in a row of the version before this one.
+        if !razorpay::same(&hash(browser), row.get::<Option<&str>, _>("browser_hash").unwrap_or_default()) {
+            return Err(not_this_browser());
+        }
         if row.get::<bool, _>("finished") {
             if let Some(lease) = mine {
                 app.give_back(lease).await;
             }
-            return Ok((token, row.get("return_to")));
+            return Ok((None, row.get("return_to")));
         }
+        let saved = app.unseal(row.get("session_token"))?;
+        let token = string(&saved, "token")?.to_owned();
         let code = code.as_deref().ok_or_else(|| Error::new(400, "sign_in_cancelled", "Sign-in was cancelled. Please try again."))?;
         if mine.is_none() {
             // The browser may ask twice, and reach two copies. One finishes it, the other waits for that. No connection is held.
@@ -544,31 +570,32 @@ async fn finish_sign_in(app: &App, flow: &str, code: Option<String>) -> Result<(
                 )
                 .await?;
             store_session(app, &token, &serde_json::to_value(response).map_err(|_| internal())?).await?;
-            sqlx::query("UPDATE oauth_flows SET finished=true WHERE state_hash=$1").bind(flow).execute(&app.db).await?;
-            Ok(())
+            // A lease can run out while Accounts is slow. So the row decides who was first, and forgets the token.
+            let first = sqlx::query("UPDATE oauth_flows SET finished=true,session_token='' WHERE state_hash=$1 AND NOT finished").bind(flow).execute(&app.db).await?;
+            Ok((first.rows_affected() == 1).then_some(token))
         }
         .await;
-        if let Err(e) = made {
-            if let Some(lease) = mine {
-                app.give_back(lease).await;
-            }
-            return Err(e);
+        if let Some(lease) = mine {
+            app.give_back(lease).await;
         }
+        return made.map(|token| (token, row.get("return_to")));
     }
     Err(Error::new(503, "accounts_unavailable", "Silicon Accounts could not be reached, so nothing was changed.").hint("Restart sign-in."))
 }
+fn not_this_browser() -> Error {
+    Error::new(400, "invalid_state", "This browser did not start this sign-in, or started it before an update. Start again.")
+}
 async fn callback(State(app): State<App>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Result<Response> {
     let state = q.get("state").ok_or_else(|| Error::new(400, "invalid_state", "Restart sign-in."))?;
-    if cookie(&h, "sp_login").as_deref() != Some(state) {
-        return Err(Error::new(400, "invalid_state", "This sign-in belongs to another browser. Restart sign-in."));
-    }
-    let (mine, code, flow) = (app.clone(), q.get("code").cloned(), hash(state));
+    let flow = hash(state);
+    let browser = cookie(&h, &login_cookie(&app, &flow)).ok_or_else(not_this_browser)?;
+    let (mine, code) = (app.clone(), q.get("code").cloned());
     // On its own task: the code works once, so a browser that hangs up must not lose what it was exchanged for.
-    let (token, return_to) = app.life.spawn(async move { finish_sign_in(&mine, &flow, code).await }).await.unwrap_or_else(|_| Err(internal()))?;
-    let token = token.as_str();
+    let (token, return_to) = app.life.spawn(async move { finish_sign_in(&mine, &flow, &browser, code).await }).await.unwrap_or_else(|_| Err(internal()))?;
+    let mut r = Redirect::to(&page(&app.config.endpoints.pages, &return_to)).into_response();
+    let Some(token) = token.as_deref() else { return Ok(r) };
     // The account that was signed in until now stays on this browser, to switch back to.
     let kept = others(&app, cookie(&h, COOKIE).into_iter().chain(remembered(&h)).collect(), token).await?;
-    let mut r = Redirect::to(&page(&app.config.endpoints.pages, &return_to)).into_response();
     set_accounts(&app, &mut r, token, kept.iter().map(|(t, _)| t.as_str()))?;
     Ok(r)
 }
@@ -674,11 +701,13 @@ async fn logout(State(app): State<App>, h: HeaderMap) -> Result<Response> {
 }
 
 #[cfg(test)]
+mod sign_in_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use reqwest::{Method, RequestBuilder, Response};
 
-    const PAGES: &str = "https://payments.example.test";
+    pub(super) const PAGES: &str = "https://payments.example.test";
     /// Nobody of these may read an answer.
     const OTHERS: [&str; 8] = [
         "null", "https://evil.example", "https://payments.example.test.evil.example", "https://evilpayments.example.test", "https://a.payments.example.test",
@@ -694,7 +723,7 @@ mod tests {
         let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
         move |method, path| client.request(method, format!("http://{address}{path}"))
     }
-    fn says<'a>(answer: &'a Response, name: &str) -> Option<&'a str> {
+    pub(super) fn says<'a>(answer: &'a Response, name: &str) -> Option<&'a str> {
         answer.headers().get(name).map(|v| v.to_str().unwrap())
     }
     fn cors(answer: &Response) -> usize {
@@ -811,7 +840,21 @@ mod tests {
             assert!(own_page(ok), "{ok}");
             assert_eq!(page(PAGES, ok), format!("{PAGES}{ok}"));
         }
-        for bad in ["", "https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", "@evil.example", ".evil.example", ":pw@evil.example", &format!("/{}", "a".repeat(2_000))] {
+        for bad in [
+            "",
+            "https://evil.example",
+            "//evil.example",
+            "/\\evil.example",
+            "/\t/evil.example",
+            "/a\r\nb",
+            "/a\x7fb",
+            "/a b",
+            "/é",
+            "@evil.example",
+            ".evil.example",
+            ":pw@evil.example",
+            &format!("/{}", "a".repeat(2_000)),
+        ] {
             assert!(!own_page(bad), "{bad}");
             assert_eq!(page(PAGES, bad), format!("{PAGES}/"), "{bad}");
         }

@@ -8,7 +8,7 @@ clean_up
 start_network
 start_postgres
 echo "--- An empty database"
-for changes in 8 0; do migrate | grep "\"changes\":$changes" >/dev/null; echo "PASS  migrate makes $changes changes"; done
+for changes in 9 0; do migrate | grep "\"changes\":$changes" >/dev/null; echo "PASS  migrate makes $changes changes"; done
 start_standin
 start_closed_network
 start_copy 1 -e PAYMENTS_TIMER=off

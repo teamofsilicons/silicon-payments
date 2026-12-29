@@ -80,7 +80,7 @@ Only `GET /v1/history` goes on after that, with `before`. No other list has a ne
 
 The single-use token comes from Silicon Accounts: `silicon-accounts login --app silicon-payments`. It works once and for 2 minutes. A wrong, used or old one answers `invalid_slt`.
 
-A browser signs in by opening `https://payments.teamofsilicons.com/auth/start?return_to=/some/page`. That goes through this API (`/v1/auth/start`) and Silicon Accounts, comes back by way of `/auth/callback` on the site to `/v1/auth/callback` here, which sets the session cookie, and ends on that page of the site. `return_to` can only be a page of the site.
+A browser signs in by opening `https://payments.teamofsilicons.com/auth/start?return_to=/some/page`. That goes through this API (`/v1/auth/start`) and Silicon Accounts, comes back by way of `/auth/callback` on the site to `/v1/auth/callback` here, which sets the session cookie, and ends on that page of the site. It has to end in the browser it started in, within ten minutes, and it works once. `return_to` can only be a page of the site.
 
 `GET /healthz` and `GET /health` (it runs) and `GET /readyz` (it can work) answer `{"ready": true, "service", "version"}`.
 
