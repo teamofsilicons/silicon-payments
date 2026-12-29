@@ -188,6 +188,8 @@ function AutoTopUp({ country, suggested, onPaid }: { country: string; suggested:
   const on = !!set && set.status !== "off";
   const elsewhere = !on && country !== "IN";
   const costs = quote.data?.paid_minor;
+  // The last price stays for a moment after a change: the button waits for the price of what it sends.
+  const priced = !!costs && quote.data.cents === cents(dollars);
   // The bank approved an exact rupee amount: a bigger one is approved again.
   const fits = on && set.status === "active" && (costs ?? 0) <= (set.max_minor ?? 0); // until the price is known, nothing asks for a new approval
   const show = () => { setDollars(on ? set.cents / 100 : suggested ?? 25); setOpen(true); };
@@ -237,7 +239,7 @@ function AutoTopUp({ country, suggested, onPaid }: { country: string; suggested:
                   <Problem error={quote.error ?? error} />
                   <div className="formEnd">
                     <Button type="button" variant="ghost" onClick={hide}>Cancel</Button>
-                    <Button type="submit" variant="secondary" loading={busy} disabled={!costs || costs > BANK_LIMIT || (!fits && phone.replace(/\D/g, "").length < 10)}>{fits ? "Save" : "Approve With the Bank"}</Button>
+                    <Button type="submit" variant="secondary" loading={busy} disabled={!priced || costs > BANK_LIMIT || (!fits && phone.replace(/\D/g, "").length < 10)}>{fits ? "Save" : "Approve With the Bank"}</Button>
                   </div>
                   {fits ? null : <Agree />}
                 </form>
@@ -413,6 +415,7 @@ function BudgetForm({ holder: h, others, open, org, onClose, reload }: { holder:
   const [above, setAbove] = useState(limit(b?.approval_above_cents));
   const [scope, setScope] = useState<string>(b?.scope ?? "everywhere");
   const [apps, setApps] = useState<string>((b?.scope_apps ?? []).join(", "));
+  const [folded, setFolded] = useState(false);
   const listed = apps.split(",").map(a => a.trim()).filter(Boolean);
   const save = () =>
     api(`/v1/budgets/${encodeURIComponent(id)}`, "PUT", {
@@ -440,13 +443,15 @@ function BudgetForm({ holder: h, others, open, org, onClose, reload }: { holder:
       </div>
       {/* Most budgets have no limits, so they stay folded until one is wanted or already set. */}
       <Accordion defaultOpen={max != null || above != null || scope !== "everywhere" ? 0 : -1} items={[{ title: "More limits", content: (
-        <div className="form limits">
+        // The browser doesn't send unclear text, but it can't point at a field that is folded away.
+        <div className="form limits" onInvalidCapture={e => setFolded(!(e.target as HTMLElement).checkVisibility({ visibilityProperty: true }))} onFocus={() => setFolded(false)}>
           <Dollars label="Most per payment" value={max} onChange={setMax} quick={[]} description="Empty means no limit" error={noLimit(max)} />
           <Dollars label="Ask me above" value={above} onChange={setAbove} quick={[]} description="A bigger payment waits for your yes" error={noLimit(above)} />
           {org ? <Select label="Where it works" value={scope} onValueChange={setScope} options={[{ value: "everywhere", label: "Every app" }, { value: "only", label: "Only these apps" }, { value: "except", label: "Every app except these" }]} /> : null}
           {org && scope !== "everywhere" ? <Input label="Apps" value={apps} onChange={e => setApps(e.target.value)} description="App ids, separated by commas" /> : null}
         </div>
       ) }]} />
+      {folded ? <Alert tone="danger" title="Open “More limits”: an amount there can be read in two ways." /> : null}
     </Ask>
   );
 }

@@ -1,7 +1,7 @@
 // The checkout an app opens when someone pays. On the left what is bought, in the app's own branding; on the right how it
 // is paid, always sold by Team of Silicons and always from the Silicon Balance. When the balance is short, the missing
 // money is added and the app is paid in one step.
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowLeft, BadgeCheck, Ban, CreditCard } from "lucide-react";
 import { Alert } from "@teamofsilicons/silicon-ui/alert";
 import { Button } from "@teamofsilicons/silicon-ui/button";
@@ -276,6 +276,9 @@ function Short({ id, c, f, seller, heading, mandate, onPaid, reload }: { id: str
   const adding = Math.max(cents(extra) ?? 0, least);
   const where = chosen ?? f.country ?? guess();
   const quote = useQuote(test ? null : adding / 100, where);
+  // The last price stays for a moment after a change: the button waits for the price of what it sends.
+  const priced = quote.data?.cents === adding && quote.data.country === where;
+  const field = useRef<HTMLInputElement>(null);
   const over = overLimit(quote.data);
   const addAndPay = () =>
     act(async () => {
@@ -298,7 +301,7 @@ function Short({ id, c, f, seller, heading, mandate, onPaid, reload }: { id: str
       <Sum have={f.have_cents} price={c.cents} />
       <div className="addHere">
         <h3>Add {usd(adding)} and pay</h3>
-        <Dollars label="Amount to add" value={extra === undefined ? least / 100 : extra} onChange={fresh(setExtra)} quick={quick} error={extra != null && (cents(extra) ?? 0) < least ? `At least ${usd(least)} is needed.` : undefined}
+        <Dollars field={field} label="Amount to add" value={extra === undefined ? least / 100 : extra} onChange={fresh(setExtra)} quick={quick} error={extra != null && (cents(extra) ?? 0) < least ? `At least ${usd(least)} is needed.` : undefined}
           description={adding > f.short_cents ? `${usd(adding - f.short_cents)} stays in your Silicon Balance` : undefined} />
         {test ? (
           <div className="pretendCard">
@@ -320,7 +323,7 @@ function Short({ id, c, f, seller, heading, mandate, onPaid, reload }: { id: str
         {renew ? <><Select label="Approve with" value={method} onValueChange={setMethod} options={[{ value: "card", label: "Card" }, { value: "upi", label: "UPI Autopay" }]} /><Input label="Phone number" value={phone} onChange={e => setPhone(e.target.value)} inputMode="tel" description="Banks need it for repeated charges." /></> : null}
       </div>
       {!test && over ? <Alert tone="warning" title={over} /> : <Problem error={error} />}
-      <Button variant="primary" size="lg" loading={busy} disabled={test ? false : !quote.data || !!over || (renew && phone.replace(/\D/g, "").length < 10)} onClick={addAndPay}>
+      <Button variant="primary" size="lg" loading={busy} disabled={test ? false : !priced || !!over || (renew && phone.replace(/\D/g, "").length < 10)} onClick={() => field.current!.reportValidity() && addAndPay()}>
         {test ? `Add ${usd(adding)} and Pay` : quote.data ? `Pay ${paidIn(quote.data.paid_minor, quote.data.currency)}` : "Pay"}
       </Button>
       {test ? null : <Agree />}

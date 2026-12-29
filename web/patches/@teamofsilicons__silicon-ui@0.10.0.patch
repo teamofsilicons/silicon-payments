@@ -1,13 +1,309 @@
+diff --git a/components/money-input/money-input.d.ts b/components/money-input/money-input.d.ts
+index 55300a3fe7d0c45760ff334aff1c07ae6c7f6a5c..bdd1eaa26dcbdfb9ec5b4b564fc0c2ed623046dc 100644
+--- a/components/money-input/money-input.d.ts
++++ b/components/money-input/money-input.d.ts
+@@ -12,6 +12,7 @@ export interface MoneyInputProps {
+     /** Amount in minor units (cents for USD, yen for JPY). `null` is empty. */
+     value?: number | null;
+     defaultValue?: number | null;
++    /** `null` when the field is empty, and while its text can be read in two ways. */
+     onValueChange?: (value: number | null, details: MoneyInputDetails) => void;
+     /** ISO 4217 code, such as "USD". */
+     currency?: string;
+@@ -30,7 +31,7 @@ export interface MoneyInputProps {
+     /** Formatting locale. Fixed by default so server and client render the same digits. */
+     locale?: string;
+     description?: string;
+-    /** Replaces the built-in range message. */
++    /** Replaces the built-in range message. The message for text that can be read in two ways still comes first. */
+     error?: string;
+     disabled?: boolean;
+     /** Adds a hidden input carrying the amount in minor units. */
+@@ -43,6 +44,9 @@ export interface MoneyInputProps {
+  * A currency amount field. Digits group as they are typed without moving the caret, the missing cents wait as faint ghosts
+  * so the amount never changes width when it settles, long amounts scale down to fit instead of scrolling, and quick add chips
+  * and arrow keys roll the digits. The value comes out in minor units, so $12.50 is 1250.
++ *
++ * It never guesses: text that can be read in two ways, such as a typed "10,50" or a pasted "10.000", stays in the field with a
++ * message that says how to write it, and the value is `null` until it is clear.
+  */
+ export declare const MoneyInput: import("react").ForwardRefExoticComponent<MoneyInputProps & import("react").RefAttributes<HTMLInputElement>>;
+ export default MoneyInput;
 diff --git a/components/money-input/money-input.js b/components/money-input/money-input.js
-index c74e821b04487d1af77f626288af6cbe9d677b2b..21fe46f64ea4e0cf8e6d46dc9138f235f368a278 100644
+index 35297194805e1d3a276e28b657510ce17e7cfc03..21d8650bc84ee3ffc2d5590813e0f03e12e88d55 100644
 --- a/components/money-input/money-input.js
 +++ b/components/money-input/money-input.js
-@@ -489,7 +489,7 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+@@ -17,6 +17,8 @@ const GLIDE = physical(.28, .08);
+ /** A sideways kick when a limit refuses the change: the amount strains toward the press and springs home. */
+ const KICK = physical(.42, .3);
+ const MAX_INTEGER_DIGITS = 12;
++/** The longest text kept as written, separators included. */
++const MAX_HELD = 24;
+ const subscribe = () => () => { };
+ function useReducedFlag() {
+     const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
+@@ -80,6 +82,26 @@ function displayOf(draft, symbols) {
+     const [whole = "", fraction] = draft.split(".");
+     return groupInteger(whole, symbols.group) + (fraction !== undefined ? symbols.decimal + fraction : "");
+ }
++/** The separators between groups of digits fit: 1,234,567 or 1,00,000, but not 10,50 or 0,500. */
++function groupsFit(groups) {
++    const last = groups.length - 1;
++    return groups.every((group, index) => index === 0 ? /^[1-9]\d{0,2}$/.test(group) : index === last ? /^\d{3}$/.test(group) : /^\d{2,3}$/.test(group));
++}
++/**
++ * Whether pasted text has more than one reading. A last separator with one or two digits after it is the decimal
++ * ("1.234,56", "10,50"). With three or more, "10.000" is ten or ten thousand, unless it is written with this locale's own
++ * group separator, repeats it ("1.234.567"), or the currency has no decimals.
++ */
++function isUnclearPaste(text, digits, group) {
++    if (/[.,]\d{1,2}\s*\D*$/.test(text))
++        return false;
++    const separators = text.match(/[.,](?=\d)/g);
++    if (!separators)
++        return false;
++    const groups = text.split(/[.,](?=\d)/).map(part => part.replace(/\D/g, ""));
++    const same = separators.every(separator => separator === separators[0]);
++    return !(same && groupsFit(groups) && (separators[0] === group || separators.length > 1 || !digits));
++}
+ /** Columns keyed by place value, so 9 → 10 keeps the ones column the ones column. Missing fraction digits are ghosts that hold their width. */
+ function partsOf(draft, digits, symbols) {
+     const [whole = "", fraction] = draft ? draft.split(".") : [];
+@@ -99,6 +121,8 @@ function partsOf(draft, digits, symbols) {
+     }
+     return parts;
+ }
++/** Text the field keeps as it was typed because its separators are not settled yet: drawn character by character. */
++const partsOfText = (text) => [...text].map((char, index) => ({ key: `t${index}`, char, ghost: false }));
+ /* Columns open their width while the digit rises in the direction of change. Typing cuts straight to the result so the caret is never behind. */
+ const column = {
+     enter: { width: 0, opacity: 0 },
+@@ -153,6 +177,9 @@ function positionAfter(text, count, decimal) {
+  * A currency amount field. Digits group as they are typed without moving the caret, the missing cents wait as faint ghosts
+  * so the amount never changes width when it settles, long amounts scale down to fit instead of scrolling, and quick add chips
+  * and arrow keys roll the digits. The value comes out in minor units, so $12.50 is 1250.
++ *
++ * It never guesses: text that can be read in two ways, such as a typed "10,50" or a pasted "10.000", stays in the field with a
++ * message that says how to write it, and the value is `null` until it is clear.
+  */
+ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = false, value, defaultValue = null, onValueChange, currency: currencyProp, defaultCurrency = "USD", onCurrencyChange, currencies = ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF", "INR"], min, max, quickAdd = [10, 50, 100], step: stepProp, locale = "en-US", description, error, disabled = false, name, id, className, onBlur, }, forwardedRef) {
+     const reduced = useReducedFlag();
+@@ -166,6 +193,8 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+     const step = stepProp && stepProp > 0 ? stepProp : pow10(info.digits);
+     const [draft, setDraft] = useState(() => fromMinor(value !== undefined ? value : defaultValue, info.digits));
+     const minor = toMinor(draft, info.digits);
++    // Text whose separators are not settled. `open` ends in one ("10,") and still has an amount; otherwise the draft is empty.
++    const [held, setHeld] = useState(null);
+     const [seenValue, setSeenValue] = useState(value);
+     const [source, setSource] = useState("external");
+     const [direction, setDirection] = useState(1);
+@@ -173,6 +202,7 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+         setSeenValue(value);
+         if (value !== undefined && value !== minor) {
+             setDraft(fromMinor(value, info.digits));
++            setHeld(null);
+             setSource("external");
+             setDirection((value ?? 0) >= (minor ?? 0) ? 1 : -1);
+         }
+@@ -185,11 +215,14 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+     const inputRef = useRef(null);
+     useImperativeHandle(forwardedRef, () => inputRef.current);
+     const pendingCaret = useRef(null);
++    /** For held text, where the caret goes by position instead of by digits. */
++    const heldCaret = useRef(null);
+     const latest = useRef({ minor, draft });
+     useLayoutEffect(() => { latest.current = { minor, draft }; });
+     const money = useCallback((amount) => amount === null ? "" : info.full.format(amount / pow10(info.digits)), [info]);
+-    const display = displayOf(draft, symbols);
+-    const parts = useMemo(() => partsOf(draft, info.digits, symbols), [draft, info.digits, symbols]);
++    const heldText = held?.text;
++    const display = heldText ?? displayOf(draft, symbols);
++    const parts = useMemo(() => heldText === undefined ? partsOf(draft, info.digits, symbols) : partsOfText(heldText), [draft, heldText, info.digits, symbols]);
+     /* ---------------------------------------------- Limits and feedback ---------------------------------------------- */
+     const bumpX = useMotionValue(0);
+     const flashTimer = useRef(undefined);
+@@ -210,6 +243,7 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+         setDirection((nextMinor ?? 0) >= (latest.current.minor ?? 0) ? 1 : -1);
+         setSource(nextSource);
+         setDraft(nextDraft);
++        setHeld(null);
+         latest.current = { minor: nextMinor, draft: nextDraft };
+         if (nextMinor !== minor)
+             emit(nextMinor);
+@@ -217,6 +251,32 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+             setAnnouncement(money(nextMinor));
+     }
+     /* ---------------------------------------------- Typing ---------------------------------------------- */
++    const isDecimal = (char) => info.digits > 0 && (char === symbols.decimal || (char === "." && symbols.group !== "."));
++    /** A typed "." or "," that is not this field's decimal, so it only makes sense between groups of three digits. */
++    const isGrouping = (char) => /[.,]/.test(char) && !isDecimal(char);
++    /** Whether text with typed separators is settled: "clear", still "open" at a last separator, or "unclear". */
++    function settled(text) {
++        if (text && isGrouping(text.at(-1)))
++            return settled(text.slice(0, -1)) === "clear" ? "open" : "unclear";
++        const at = [...text].findIndex(isDecimal);
++        const whole = at < 0 ? text : text.slice(0, at), fraction = at < 0 ? "" : text.slice(at + 1);
++        if ([...fraction].some(isGrouping))
++            return "unclear";
++        const separators = whole.match(/\D/g) ?? [];
++        return !separators.length || (separators.every(separator => separator === separators[0]) && groupsFit(whole.split(/\D/))) ? "clear" : "unclear";
++    }
++    /** Keeps text the way it was written instead of choosing one of its readings. */
++    function hold(text, caret, amount, open, told) {
++        heldCaret.current = caret;
++        setAmount(amount, "type");
++        setHeld({ text, open, told });
++    }
++    /** Before the amount is used: a last separator goes, and text that is still unclear says how to write it. Returns whether it is unclear. */
++    function finish() {
++        if (held)
++            setHeld(held.open ? null : { ...held, told: true });
++        return !!held && !held.open;
++    }
+     /** Reads what the input holds into a draft and counts the digits and decimal before the caret, so the caret can return to the same spot. */
+     function sanitize(raw, caret) {
+         let out = "", before = 0, dot = false;
+@@ -225,7 +285,7 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+             let kept = "";
+             if (/\d/.test(char))
+                 kept = char;
+-            else if ((char === symbols.decimal || (char === "." && symbols.group !== ".")) && info.digits > 0 && !dot) {
++            else if (isDecimal(char) && !dot) {
+                 kept = ".";
+                 dot = true;
+             }
+@@ -255,7 +315,19 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+             return null;
+         return { draft: fraction !== undefined ? `${whole}.${fraction}` : whole, before: Math.max(0, before + shift) };
+     }
+-    function applyRaw(raw, caret) {
++    /** `written` is true when the text has separators of its own, not only the ones this field draws between groups. */
++    function applyRaw(raw, caret, written = false) {
++        const keep = (text) => [...text].filter(char => /[\d.,]/.test(char) || char === symbols.group).join("");
++        const text = keep(raw), at = keep(raw.slice(0, caret)).length, state = written ? settled(text) : "clear";
++        if (state === "unclear") {
++            if (text.length > MAX_HELD) {
++                heldCaret.current = Math.max(0, caret - (raw.length - display.length));
++                rerender();
++                return;
++            }
++            hold(text, at, "", false, !focused || !!held?.told);
++            return;
++        }
+         const result = sanitize(raw, caret);
+         // A refused keystroke keeps the caret where it was: one significant character before where the browser left it.
+         if (!result) {
+@@ -270,13 +342,32 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+             rerender();
+             return;
+         }
++        if (state === "open") {
++            hold(text, at, result.draft, true, false);
++            return;
++        }
+         pendingCaret.current = result.before;
+         setAmount(result.draft, "type");
+     }
++    function onType(raw, caret) {
++        // Everything after the caret is as it was, so what is new sits between the text both share at the start and the caret.
++        const room = Math.max(0, Math.min(caret, display.length - (raw.length - caret)));
++        let from = 0;
++        while (from < room && raw[from] === display[from])
++            from++;
++        applyRaw(raw, caret, !!held || [...raw.slice(from, caret)].some(isGrouping));
++    }
+     useLayoutEffect(() => {
+-        const input = inputRef.current, count = pendingCaret.current;
++        const input = inputRef.current, count = pendingCaret.current, exact = heldCaret.current;
+         pendingCaret.current = null;
+-        if (!input || count === null || document.activeElement !== input)
++        heldCaret.current = null;
++        if (!input || document.activeElement !== input)
++            return;
++        if (exact !== null) {
++            input.setSelectionRange(exact, exact);
++            return;
++        }
++        if (count === null)
+             return;
+         const position = positionAfter(input.value, count, symbols.decimal);
+         input.setSelectionRange(position, position);
+@@ -291,6 +382,10 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+             return;
+         }
+         if (event.key === "Enter") {
++            if (finish()) {
++                event.preventDefault();
++                return;
++            }
+             setDraft(settle(draft, info.digits));
+             pendingCaret.current = Number.MAX_SAFE_INTEGER;
+             return;
+@@ -298,7 +393,9 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+         const start = input.selectionStart ?? 0, end = input.selectionEnd ?? 0;
+         if (start !== end || event.metaKey || event.ctrlKey || event.altKey)
+             return;
+-        // Deleting a group separator deletes the digit before it instead of doing nothing.
++        // Deleting a group separator deletes the digit before it instead of doing nothing. In held text it is a typed one, and just goes.
++        if (held)
++            return;
+         if (event.key === "Backspace" && start > 1 && input.value[start - 1] === symbols.group) {
+             event.preventDefault();
+             applyRaw(input.value.slice(0, start - 2) + input.value.slice(start - 1), start - 2);
+@@ -313,21 +410,31 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+         if (!text)
+             return;
+         event.preventDefault();
++        const input = event.currentTarget;
++        const start = input.selectionStart ?? 0, end = input.selectionEnd ?? 0;
++        const replaceAll = start === 0 && end === input.value.length || !input.value;
++        if (isUnclearPaste(text, info.digits, symbols.group)) {
++            const written = text.replace(/[^\d.,]/g, ""), before = replaceAll ? "" : input.value.slice(0, start);
++            const next = before + written + (replaceAll ? "" : input.value.slice(end));
++            if (next.length <= MAX_HELD)
++                hold(next, before.length + written.length, "", false, true);
++            return;
++        }
+         // "$1,234.56", "1.234,56 €", "1234.5": a final separator followed by one or two digits is the decimal; the rest are groups.
+         const match = /[.,](\d{1,2})\s*\D*$/.exec(text);
+         const whole = (match ? text.slice(0, match.index) : text).replace(/\D/g, "");
+         const pasted = match && info.digits ? `${whole}.${match[1]}` : whole;
+         if (!/\d/.test(pasted))
+             return;
+-        const input = event.currentTarget;
+-        const start = input.selectionStart ?? 0, end = input.selectionEnd ?? 0;
+         const inserted = pasted.replace(".", symbols.decimal);
+-        const replaceAll = start === 0 && end === input.value.length || !input.value;
+         const raw = replaceAll ? inserted : input.value.slice(0, start) + inserted + input.value.slice(end);
+-        applyRaw(raw, replaceAll ? raw.length : start + inserted.length);
++        applyRaw(raw, replaceAll ? raw.length : start + inserted.length, !!held && !replaceAll);
+     }
+     /* ---------------------------------------------- Steps and chips ---------------------------------------------- */
+     function nudge(amount, nextSource) {
++        // Nothing can be added to an amount that is not clear yet.
++        if (finish())
++            return;
+         const from = latest.current.minor ?? 0;
+         const floor = min ?? 0, ceiling = max ?? Number.MAX_SAFE_INTEGER;
+         let next = from + amount;
+@@ -479,7 +586,10 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
+     const outOfRange = minor !== null && ((min !== undefined && minor < min) || (max !== undefined && minor > max));
+     const belowMin = minor !== null && min !== undefined && minor < min;
+     const builtIn = touched && !focused && outOfRange ? belowMin ? `The minimum is ${money(min ?? 0)}` : `The maximum is ${money(max ?? 0)}` : undefined;
+-    const message = error ?? builtIn;
++    const unclear = held && !held.open ? `This amount can be read in two ways. Write it like 1234${info.digits ? symbols.decimal + "5".padEnd(info.digits, "0") : ""}.` : "";
++    // A form does not submit unclear text as an empty amount.
++    useEffect(() => { inputRef.current?.setCustomValidity(unclear); }, [unclear]);
++    const message = (held?.told && unclear) || (error ?? builtIn);
+     const invalid = !!message;
+     const describedBy = [range ? rangeId : null, description ? hintId : null, message ? errorId : null].filter(Boolean).join(" ") || undefined;
+     const instant = source === "type";
+@@ -489,7 +599,7 @@ export const MoneyInput = forwardRef(function MoneyInput({ label, hideLabel = fa
                              const input = inputRef.current;
                              input?.focus();
                              input?.setSelectionRange(input.value.length, input.value.length);
 -                        } }, children: _jsxs(motion.div, { ref: groupRef, className: styles.group, style: { scale, x: bumpX }, children: [info.position === "prefix" && _jsx(SymbolSlot, { symbol: info.symbol, reduced: reduced }), _jsxs("span", { className: styles.number, children: [_jsx("span", { className: styles.mirror, "aria-hidden": "true", "data-empty": !draft || undefined, children: _jsx(Glyphs, { parts: parts, direction: direction, instant: instant, reduced: reduced }) }), _jsx("input", { ref: inputRef, id: inputId, className: styles.input, type: "text", role: "spinbutton", inputMode: info.digits ? "decimal" : "numeric", autoComplete: "off", spellCheck: false, value: display, disabled: disabled, "aria-invalid": invalid || undefined, "aria-describedby": describedBy, "aria-label": hideLabel ? label : undefined, "aria-valuenow": minor === null ? undefined : minor / pow10(info.digits), "aria-valuetext": minor === null ? "Empty" : money(minor), "aria-valuemin": min === undefined ? undefined : min / pow10(info.digits), "aria-valuemax": max === undefined ? undefined : max / pow10(info.digits), onChange: event => applyRaw(event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length), onKeyDown: onKeyDown, onPaste: onPaste, onFocus: () => setFocused(true), onBlur: event => { setFocused(false); setTouched(true); if (draft)
-+                        } }, children: _jsxs(motion.div, { ref: groupRef, className: styles.group, style: { scale, x: bumpX }, children: [info.position === "prefix" && _jsx(SymbolSlot, { symbol: info.symbol, reduced: reduced }), _jsxs("span", { className: styles.number, children: [_jsx("span", { className: styles.mirror, "aria-hidden": "true", "data-empty": !draft || undefined, children: _jsx(Glyphs, { parts: parts, direction: direction, instant: instant, reduced: reduced }) }), _jsx("input", { ref: inputRef, id: inputId, className: styles.input, type: "text", role: "spinbutton", inputMode: info.digits ? "decimal" : "numeric", autoComplete: "off", spellCheck: false, value: display, disabled: disabled, "aria-invalid": invalid || undefined, "aria-describedby": describedBy, "aria-label": hideLabel ? label : undefined, "aria-valuenow": minor === null ? undefined : minor / pow10(info.digits), "aria-valuetext": minor === null ? "Empty" : money(minor), "aria-valuemin": min === undefined ? undefined : min / pow10(info.digits), "aria-valuemax": max === undefined ? undefined : max / pow10(info.digits), onChange: event => applyRaw(event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length), onKeyDown: onKeyDown, onPaste: onPaste, onFocus: () => { setFocused(true); if (draft.includes(".")) setDraft(draft.replace(/\.?0+$/, "")); }, onBlur: event => { setFocused(false); setTouched(true); if (draft)
++                        } }, children: _jsxs(motion.div, { ref: groupRef, className: styles.group, style: { scale, x: bumpX }, children: [info.position === "prefix" && _jsx(SymbolSlot, { symbol: info.symbol, reduced: reduced }), _jsxs("span", { className: styles.number, children: [_jsx("span", { className: styles.mirror, "aria-hidden": "true", "data-empty": !display || undefined, children: _jsx(Glyphs, { parts: parts, direction: direction, instant: instant, reduced: reduced }) }), _jsx("input", { ref: inputRef, id: inputId, className: styles.input, type: "text", role: "spinbutton", inputMode: info.digits ? "decimal" : "numeric", autoComplete: "off", spellCheck: false, value: display, disabled: disabled, "aria-invalid": invalid || undefined, "aria-describedby": describedBy, "aria-label": hideLabel ? label : undefined, "aria-valuenow": minor === null ? undefined : minor / pow10(info.digits), "aria-valuetext": minor === null ? heldText || "Empty" : money(minor), "aria-valuemin": min === undefined ? undefined : min / pow10(info.digits), "aria-valuemax": max === undefined ? undefined : max / pow10(info.digits), onChange: event => onType(event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length), onKeyDown: onKeyDown, onPaste: onPaste, onFocus: () => { setFocused(true); if (draft.includes(".")) setDraft(draft.replace(/\.?0+$/, "")); }, onBlur: event => { setFocused(false); setTouched(true); finish(); if (draft)
                                                  setDraft(settle(draft, info.digits)); onBlur?.(event); } })] }), info.position === "suffix" && _jsx(SymbolSlot, { symbol: info.symbol, reduced: reduced })] }) }), canSwitch ? _jsxs("div", { ref: menuRef, className: styles.menuAnchor, children: [_jsxs("button", { ref: menuButtonRef, type: "button", className: styles.currencyButton, disabled: disabled, "aria-haspopup": "listbox", "aria-expanded": menuOpen, "aria-controls": `${uid}-currencies`, "aria-label": `Currency, ${info.name}`, "data-open": menuOpen || undefined, onClick: () => (menuOpen ? closeMenu(true) : openMenu()), onKeyDown: event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                                      event.preventDefault();
                                      openMenu();

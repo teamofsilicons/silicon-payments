@@ -1,5 +1,5 @@
 // The pieces every page is made of. All of it is Silicon UI; this file only arranges it.
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { ArrowDownLeft, ArrowUpRight, Bot, Check, ChevronRight, CircleAlert, FlaskConical, Inbox, Info, Repeat, Settings2, Undo2 } from "lucide-react";
 import { Alert } from "@teamofsilicons/silicon-ui/alert";
 import { AnimatedCounter } from "@teamofsilicons/silicon-ui/animated-counter";
@@ -403,10 +403,13 @@ export function Ask({ open, onClose, title, description, action, keep = "Cancel"
   );
 }
 
-/** An amount of dollars. `value` is dollars; read it with `cents()`. */
-export function Dollars({ label, value, onChange, description, quick, error }: { label: string; value: number | null; onChange: (value: number | null) => void; description?: string; quick?: number[]; error?: string }) {
+/**
+ * An amount of dollars. `value` is dollars; read it with `cents()`. It is `null` when the field is empty, and also while its text can
+ * be read in two ways ("10,50"). Then the browser refuses to send the form it is in; a button outside a form has to ask `field` first.
+ */
+export function Dollars({ label, value, onChange, description, quick, error, field }: { label: string; value: number | null; onChange: (value: number | null) => void; description?: string; quick?: number[]; error?: string; field?: Ref<HTMLInputElement> }) {
   // The field works in cents; the pages around it think in dollars.
-  return <MoneyInput label={label} value={value == null ? null : Math.round(value * 100)} onValueChange={v => onChange(v == null ? null : v / 100)} currency="USD" currencies={["USD"]} quickAdd={quick} description={description} error={error} />;
+  return <MoneyInput ref={field} label={label} value={value == null ? null : Math.round(value * 100)} onValueChange={v => onChange(v == null ? null : v / 100)} currency="USD" currencies={["USD"]} quickAdd={quick} description={description} error={error} />;
 }
 
 /** Lines of money that add up, the last one usually the total. */
