@@ -28,9 +28,9 @@ This repo is public. Words in capitals, like `AUTHOR_ID`, stand for real values 
 
 To go back by hand: `deploys/back.sh payments` in silicon-infrastructure. The database is never taken back, so a migration may only do what the version before can live with. `migrate` leaves changes it doesn't know as they are.
 
-The site, by hand from `web/`: `vercel build --prod --yes && vercel deploy --prebuilt --prod --yes`. It needs no API release unless the API changed too. To see it first, run `vercel --yes` without `--prod`, but sign-in works only on payments.teamofsilicons.com. If `vercel build` stops with "Cannot find native binding", its install step removed the bundler's part for this Mac: run `pnpm install --frozen-lockfile --force`, set `installCommand` in `vercel.json` to `true` for that one build, and put it back.
+The site goes live in the same run: once the new copies of the API are ready, the run moves the branch `website` to the merge, and Vercel (project `silicon-payments-web`) builds that branch and puts it live. If the API then fails its watch, the site goes back too. Nobody pushes to `website` by hand. Sign-in works only on payments.teamofsilicons.com.
 
-Once, for the release in which pages call the API directly (written 2026-12-29): the API first, and the site right after it is live. The new API ends every sign-in, also those of the command line and of Silicons (`migrations/0007_end_old_sign_ins.sql`), and until the new site is there nobody can sign in with a browser. The new site needs the new API: with an older one no page works. So if the API goes back, also by itself, put the site back too, with `vercel rollback` from `web/`.
+Once, for the release in which pages call the API directly (written 2026-12-29): the API first, and the site a few minutes later, by itself. The new API ends every sign-in, also those of the command line and of Silicons (`migrations/0007_end_old_sign_ins.sql`), and until the new site is there nobody can sign in with a browser. The new site needs the new API: with an older one no page works. If the API goes back within its watch, the run puts the site back too. After that, put both back.
 
 ## Going live with real money
 
